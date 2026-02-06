@@ -689,16 +689,25 @@ async def start_iteration():
     if not unprocessed:
         raise HTTPException(status_code=400, detail="No hay peticiones pendientes de procesar")
     
-    # Sample selection (cluster-based or random)
+    # INTELLIGENT SAMPLING using HDBSCAN clustering
     sample_size = min(config.sample_size_per_iteration, len(unprocessed))
-    sample_indices = np.random.choice(len(unprocessed), sample_size, replace=False)
-    sample_ids = [unprocessed[i]['id'] for i in sample_indices]
+    
+    # Extract questions for clustering
+    questions = [p['question'] for p in unprocessed]
+    
+    # Perform clustering
+    cluster_info = cluster_questions_hdbscan(questions, min_cluster_size=3)
+    
+    # Select representative samples from each cluster
+    sample_ids = select_representative_samples(unprocessed, cluster_info, sample_size)
+    
+    logger.info(f"Iteration {new_iteration_num}: Selected {len(sample_ids)} samples using {cluster_info['method']} clustering ({cluster_info['n_clusters']} clusters)")
     
     # Create iteration record
     iteration = IterationModel(
         iteration_number=new_iteration_num,
         status="in_progress",
-        total_questions=sample_size,
+        total_questions=len(sample_ids),
         started_at=datetime.now(timezone.utc)
     )
     
@@ -706,6 +715,11 @@ async def start_iteration():
     for field in ['started_at', 'completed_at', 'created_at']:
         if it_dict.get(field):
             it_dict[field] = it_dict[field].isoformat()
+    
+    # Add clustering metadata
+    it_dict['clustering_method'] = cluster_info['method']
+    it_dict['n_clusters'] = cluster_info['n_clusters']
+    
     await db.iterations.insert_one(it_dict)
     
     await update_state({
