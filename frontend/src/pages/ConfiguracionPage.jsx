@@ -85,6 +85,15 @@ export const ConfiguracionPage = () => {
     }
   };
 
+  const handleReset = async () => {
+    try {
+      await resetState();
+      toast.success("Sistema reiniciado. Puede cargar un nuevo archivo desde Ingesta de Datos.");
+    } catch (error) {
+      toast.error("Error al reiniciar el sistema");
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
