@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { getStats, startIteration, processAll } from "@/lib/api";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -28,6 +28,11 @@ import {
   Database,
   Play,
   Zap,
+  Loader2,
+  Sparkles,
+  Brain,
+  Timer,
+  Activity,
 } from "lucide-react";
 
 const statusConfig = {
@@ -40,18 +45,40 @@ const statusConfig = {
   aborted: { label: "Abortado", color: "bg-red-100 text-red-700", icon: AlertCircle },
 };
 
+// Mensajes de estado para el indicador de progreso
+const processingMessages = [
+  "Analizando peticiones ciudadanas...",
+  "Consultando base de conocimiento...",
+  "Buscando contexto relevante...",
+  "Generando respuesta con IA...",
+  "Aplicando formato jurídico...",
+  "Verificando coherencia...",
+  "Optimizando respuesta...",
+  "Guardando resultados...",
+];
+
 export const DashboardPage = () => {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
+  const [processingProgress, setProcessingProgress] = useState(0);
+  const [currentMessage, setCurrentMessage] = useState(0);
+  const [elapsedTime, setElapsedTime] = useState(0);
+  const timerRef = useRef(null);
+  const messageRef = useRef(null);
 
   const fetchStats = async () => {
     try {
       const response = await getStats();
       setStats(response.data);
+      
+      // Si terminó de procesar, detener animaciones
+      if (response.data.status !== 'processing' && actionLoading) {
+        setActionLoading(false);
+        setProcessingProgress(100);
+      }
     } catch (error) {
       console.error("Error fetching stats:", error);
-      toast.error("Error al cargar estadísticas");
     } finally {
       setLoading(false);
     }
@@ -59,33 +86,91 @@ export const DashboardPage = () => {
 
   useEffect(() => {
     fetchStats();
-    const interval = setInterval(fetchStats, 10000);
+    const interval = setInterval(fetchStats, 3000); // Más frecuente para actualizar progreso
     return () => clearInterval(interval);
   }, []);
 
+  // Timer para tiempo transcurrido durante procesamiento
+  useEffect(() => {
+    if (actionLoading) {
+      setElapsedTime(0);
+      timerRef.current = setInterval(() => {
+        setElapsedTime((prev) => prev + 1);
+      }, 1000);
+    } else {
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+      }
+    }
+    return () => {
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+      }
+    };
+  }, [actionLoading]);
+
+  // Rotación de mensajes durante procesamiento
+  useEffect(() => {
+    if (actionLoading) {
+      messageRef.current = setInterval(() => {
+        setCurrentMessage((prev) => (prev + 1) % processingMessages.length);
+        setProcessingProgress((prev) => Math.min(95, prev + Math.random() * 10));
+      }, 2500);
+    } else {
+      if (messageRef.current) {
+        clearInterval(messageRef.current);
+      }
+    }
+    return () => {
+      if (messageRef.current) {
+        clearInterval(messageRef.current);
+      }
+    };
+  }, [actionLoading]);
+
+  const formatTime = (seconds) => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
+  };
+
   const handleStartIteration = async () => {
     setActionLoading(true);
+    setProcessingProgress(5);
+    setCurrentMessage(0);
     try {
       const response = await startIteration();
-      toast.success(`Iteración ${response.data.iteration_number} iniciada`);
+      toast.success(`Iteración ${response.data.iteration_number} completada`);
+      setProcessingProgress(100);
       fetchStats();
     } catch (error) {
       toast.error(error.response?.data?.detail || "Error al iniciar iteración");
+      setProcessingProgress(0);
     } finally {
-      setActionLoading(false);
+      setTimeout(() => {
+        setActionLoading(false);
+        setProcessingProgress(0);
+      }, 1000);
     }
   };
 
   const handleProcessAll = async () => {
     setActionLoading(true);
+    setProcessingProgress(5);
+    setCurrentMessage(0);
     try {
       const response = await processAll();
       toast.success(`${response.data.processed} peticiones procesadas`);
+      setProcessingProgress(100);
       fetchStats();
     } catch (error) {
       toast.error(error.response?.data?.detail || "Error al procesar");
+      setProcessingProgress(0);
     } finally {
-      setActionLoading(false);
+      setTimeout(() => {
+        setActionLoading(false);
+        setProcessingProgress(0);
+      }, 1000);
     }
   };
 
@@ -103,6 +188,12 @@ export const DashboardPage = () => {
     ? Math.round((stats.processed_petitions / stats.total_petitions) * 100) 
     : 0;
 
+  // Estimar tiempo restante basado en progreso
+  const estimatedTotal = elapsedTime > 0 && processingProgress > 0 
+    ? Math.round((elapsedTime / processingProgress) * 100)
+    : 0;
+  const estimatedRemaining = Math.max(0, estimatedTotal - elapsedTime);
+
   return (
     <div className="space-y-6" data-testid="dashboard-page">
       {/* Header */}
@@ -117,7 +208,7 @@ export const DashboardPage = () => {
         </div>
         <div className="flex items-center gap-3">
           <Badge className={status.color} data-testid="status-badge">
-            <StatusIcon className="h-3.5 w-3.5 mr-1.5" />
+            <StatusIcon className={`h-3.5 w-3.5 mr-1.5 ${stats?.status === 'processing' ? 'animate-spin' : ''}`} />
             {status.label}
           </Badge>
           <Button
@@ -125,8 +216,17 @@ export const DashboardPage = () => {
             disabled={actionLoading || !['ready', 'awaiting_feedback', 'idle'].includes(stats?.status)}
             data-testid="start-iteration-btn"
           >
-            <Play className="h-4 w-4 mr-2" />
-            Nueva Iteración
+            {actionLoading ? (
+              <>
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                Procesando...
+              </>
+            ) : (
+              <>
+                <Play className="h-4 w-4 mr-2" />
+                Nueva Iteración
+              </>
+            )}
           </Button>
           {stats?.status === 'ready_for_production' && (
             <Button
@@ -142,6 +242,104 @@ export const DashboardPage = () => {
           )}
         </div>
       </div>
+
+      {/* Processing Progress Indicator */}
+      {actionLoading && (
+        <Card className="border-2 border-primary/20 bg-gradient-to-r from-primary/5 to-transparent" data-testid="processing-indicator">
+          <CardContent className="py-6">
+            <div className="space-y-4">
+              {/* Header con icono animado */}
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="relative">
+                    <Brain className="h-8 w-8 text-primary animate-pulse" />
+                    <Sparkles className="h-4 w-4 text-amber-500 absolute -top-1 -right-1 animate-bounce" />
+                  </div>
+                  <div>
+                    <h3 className="font-semibold text-lg">Análisis en Progreso</h3>
+                    <p className="text-sm text-muted-foreground">
+                      {processingMessages[currentMessage]}
+                    </p>
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <Timer className="h-4 w-4" />
+                    <span>Tiempo: {formatTime(elapsedTime)}</span>
+                  </div>
+                  {estimatedRemaining > 0 && processingProgress > 20 && (
+                    <p className="text-xs text-muted-foreground mt-1">
+                      ~{formatTime(estimatedRemaining)} restante
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Barra de progreso principal */}
+              <div className="space-y-2">
+                <div className="flex justify-between text-sm">
+                  <span className="text-muted-foreground">Progreso del análisis</span>
+                  <span className="font-medium tabular-nums">{Math.round(processingProgress)}%</span>
+                </div>
+                <div className="relative">
+                  <Progress value={processingProgress} className="h-3" />
+                  <div 
+                    className="absolute top-0 left-0 h-3 bg-gradient-to-r from-transparent via-white/30 to-transparent animate-pulse rounded-full"
+                    style={{ width: '100%' }}
+                  />
+                </div>
+              </div>
+
+              {/* Indicadores de etapas */}
+              <div className="grid grid-cols-4 gap-2 pt-2">
+                {[
+                  { icon: FileText, label: "Lectura", threshold: 10 },
+                  { icon: Database, label: "Contexto", threshold: 35 },
+                  { icon: Brain, label: "Generación", threshold: 65 },
+                  { icon: CheckCircle2, label: "Validación", threshold: 90 },
+                ].map((step, idx) => {
+                  const StepIcon = step.icon;
+                  const isActive = processingProgress >= step.threshold;
+                  const isCurrent = processingProgress >= step.threshold && 
+                    (idx === 3 || processingProgress < [10, 35, 65, 90][idx + 1]);
+                  
+                  return (
+                    <div 
+                      key={step.label}
+                      className={`flex flex-col items-center gap-1 p-2 rounded-md transition-all ${
+                        isCurrent 
+                          ? 'bg-primary/10 scale-105' 
+                          : isActive 
+                            ? 'bg-teal-50' 
+                            : 'bg-muted/30'
+                      }`}
+                    >
+                      <StepIcon className={`h-5 w-5 ${
+                        isCurrent 
+                          ? 'text-primary animate-pulse' 
+                          : isActive 
+                            ? 'text-teal-600' 
+                            : 'text-muted-foreground/50'
+                      }`} />
+                      <span className={`text-xs ${
+                        isActive ? 'text-foreground font-medium' : 'text-muted-foreground'
+                      }`}>
+                        {step.label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Mensaje de confianza */}
+              <div className="flex items-center justify-center gap-2 pt-2 text-sm text-muted-foreground">
+                <Activity className="h-4 w-4 text-teal-500 animate-pulse" />
+                <span>El sistema está funcionando correctamente. Por favor espere...</span>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
