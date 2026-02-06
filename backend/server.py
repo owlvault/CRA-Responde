@@ -150,6 +150,8 @@ class PetitionModel(BaseModel):
     tokens_input: int = 0
     tokens_output: int = 0
     cost: float = 0.0
+    assigned_to: Optional[str] = None  # User ID of assigned validator
+    validated_by: Optional[str] = None  # User ID who validated
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 class IterationModel(BaseModel):
