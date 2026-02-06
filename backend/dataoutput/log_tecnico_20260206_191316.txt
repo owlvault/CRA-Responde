@@ -1,0 +1,65 @@
+======================================================================
+LOG TÉCNICO DE EJECUCIÓN - SIRP-Aseo
+======================================================================
+Generado: 2026-02-06T19:13:16.813066+00:00
+
+----------------------------------------------------------------------
+CONFIGURACIÓN DEL SISTEMA
+----------------------------------------------------------------------
+Modelo IA: Gemini 2.5 Flash
+Costo por 1M tokens (input): $0.08
+Costo por 1M tokens (output): $0.3
+Umbral de similitud caché: 0.9
+Umbral de calidad: 4.0
+Máximo iteraciones: 5
+Tamaño muestra por iteración: 15
+
+----------------------------------------------------------------------
+ESTADO DEL PROCESO
+----------------------------------------------------------------------
+Estado actual: awaiting_feedback
+Iteración actual: 1
+Total peticiones cargadas: 3
+Peticiones únicas: 3
+Peticiones procesadas: 3
+Respuestas en caché: 0
+
+----------------------------------------------------------------------
+MÉTRICAS DE CONSUMO
+----------------------------------------------------------------------
+Costo estimado inicial: $0.0000 USD
+Costo real acumulado: $0.0006 USD
+Diferencia: $-0.0006 USD
+Total tokens input: 2,142
+Total tokens output: 3,203
+Eficiencia caché: 0.0%
+
+----------------------------------------------------------------------
+DETALLE POR ITERACIÓN
+----------------------------------------------------------------------
+Iteración #1:
+  - Estado: awaiting_feedback
+  - Preguntas procesadas: 3
+  - Calidad promedio: 0.00
+  - Costo: $0.0005
+  - Tokens in/out: 1,071 / 1,528
+
+Iteración #1:
+  - Estado: awaiting_feedback
+  - Preguntas procesadas: 3
+  - Calidad promedio: 0.00
+  - Costo: $0.0006
+  - Tokens in/out: 1,071 / 1,675
+
+----------------------------------------------------------------------
+DISTRIBUCIÓN DE CALIDAD
+----------------------------------------------------------------------
+  Excelente (4.5-5.0): 0 respuestas
+  Muy Bueno (4.0-4.4): 0 respuestas
+  Aceptable (3.0-3.9): 0 respuestas
+  Deficiente (2.0-2.9): 0 respuestas
+  Inaceptable (0-1.9): 0 respuestas
+
+======================================================================
+FIN DEL LOG TÉCNICO
+======================================================================
