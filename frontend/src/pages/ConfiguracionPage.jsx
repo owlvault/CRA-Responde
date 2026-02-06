@@ -300,6 +300,68 @@ export const ConfiguracionPage = () => {
             </div>
           </CardContent>
         </Card>
+
+        {/* Reset System Card */}
+        <Card className="lg:col-span-2 border-destructive/30" data-testid="reset-system-card">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-destructive">
+              <RotateCcw className="h-5 w-5" />
+              Reiniciar Sistema
+            </CardTitle>
+            <CardDescription>
+              Elimine todos los datos y comience un nuevo proceso desde cero
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="flex items-start gap-4">
+              <div className="flex-1 space-y-2">
+                <p className="text-sm text-muted-foreground">
+                  Esta acción eliminará:
+                </p>
+                <ul className="list-disc list-inside text-sm text-muted-foreground space-y-1">
+                  <li>Todas las peticiones cargadas</li>
+                  <li>Historial de iteraciones y calificaciones</li>
+                  <li>Progreso actual del procesamiento</li>
+                </ul>
+                <p className="text-sm text-muted-foreground mt-2">
+                  <strong>No se eliminará:</strong> Los documentos de la base de conocimiento ni la configuración.
+                </p>
+              </div>
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button 
+                    variant="destructive" 
+                    className="flex-shrink-0"
+                    data-testid="reset-system-btn"
+                  >
+                    <Trash2 className="h-4 w-4 mr-2" />
+                    Reiniciar y Borrar Datos
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>¿Está seguro de reiniciar el sistema?</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      Esta acción eliminará todas las peticiones, iteraciones y el progreso actual. 
+                      Los documentos de la base de conocimiento se mantendrán intactos.
+                      <br /><br />
+                      Después de reiniciar, podrá cargar un nuevo archivo Excel desde la sección "Ingesta de Datos".
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                    <AlertDialogAction 
+                      onClick={handleReset} 
+                      className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                    >
+                      Sí, Reiniciar Sistema
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            </div>
+          </CardContent>
+        </Card>
       </div>
     </div>
   );
