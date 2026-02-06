@@ -63,4 +63,15 @@ export const getStats = () => api.get('/stats');
 // Petitions
 export const getPetitions = (params) => api.get('/petitions', { params });
 
+// Quality Metrics
+export const getQualityMetrics = () => api.get('/metrics/quality');
+
+// AI Evaluation
+export const evaluateResponse = (petitionId) => api.post(`/evaluate-response?petition_id=${petitionId}`);
+export const evaluateBatch = (iterationId) => api.post(`/evaluate-batch?iteration_id=${iterationId}`);
+
+// Reports
+export const generateFailureReport = () => api.get('/generate-failure-report');
+export const getTechnicalLogUrl = () => `${API_BASE}/generate-technical-log`;
+
 export default api;
