@@ -121,10 +121,20 @@ export const ResultadosPage = () => {
             Visualice y exporte las respuestas generadas
           </p>
         </div>
-        <Button onClick={handleExportAll} data-testid="export-all-btn">
-          <Download className="h-4 w-4 mr-2" />
-          Exportar Todo a Excel
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" onClick={handleDownloadTechnicalLog} data-testid="technical-log-btn">
+            <FileCode className="h-4 w-4 mr-2" />
+            Log Técnico
+          </Button>
+          <Button variant="outline" onClick={handleGenerateFailureReport} data-testid="failure-report-btn">
+            <FileWarning className="h-4 w-4 mr-2" />
+            Reporte de Fallas
+          </Button>
+          <Button onClick={handleExportAll} data-testid="export-all-btn">
+            <Download className="h-4 w-4 mr-2" />
+            Exportar Todo
+          </Button>
+        </div>
       </div>
 
       {/* Stats Summary */}
