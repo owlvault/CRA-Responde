@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { getConfig, updateConfig } from "@/lib/api";
+import { getConfig, updateConfig, resetState } from "@/lib/api";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -8,12 +8,25 @@ import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { Separator } from "@/components/ui/separator";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import {
   Settings,
   DollarSign,
   Gauge,
   RefreshCw,
   Save,
   Info,
+  Trash2,
+  RotateCcw,
 } from "lucide-react";
 
 export const ConfiguracionPage = () => {
