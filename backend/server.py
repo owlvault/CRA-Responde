@@ -326,16 +326,44 @@ async def upload_excel(file: UploadFile = File(...)):
     # Read and process Excel
     try:
         df = pd.read_excel(file_path)
+        logger.info(f"Excel loaded with columns: {list(df.columns)}")
+        logger.info(f"Total rows: {len(df)}")
         
-        # Find the question column (column H or similar name)
+        if df.empty:
+            raise HTTPException(status_code=400, detail="El archivo Excel está vacío")
+        
+        # Find the question column - multiple detection strategies
         question_col = None
+        
+        # Strategy 1: Look for columns with common question-related names
+        question_keywords = ['pregunta', 'question', 'consulta', 'peticion', 'solicitud', 'modelo', 'unica', 'descripcion']
         for col in df.columns:
-            if 'pregunta' in col.lower() or col == 'H':
+            col_lower = str(col).lower()
+            if any(kw in col_lower for kw in question_keywords):
                 question_col = col
+                logger.info(f"Found question column by keyword: {col}")
                 break
         
+        # Strategy 2: Column H (index 7) as specified in requirements
+        if question_col is None and len(df.columns) > 7:
+            question_col = df.columns[7]
+            logger.info(f"Using column H (index 7): {question_col}")
+        
+        # Strategy 3: First text column with longest average content
         if question_col is None:
-            question_col = df.columns[7] if len(df.columns) > 7 else df.columns[0]
+            text_cols = []
+            for col in df.columns:
+                if df[col].dtype == 'object':
+                    avg_len = df[col].dropna().astype(str).str.len().mean()
+                    text_cols.append((col, avg_len))
+            if text_cols:
+                question_col = max(text_cols, key=lambda x: x[1])[0]
+                logger.info(f"Using longest text column: {question_col}")
+        
+        # Strategy 4: Fallback to first column
+        if question_col is None:
+            question_col = df.columns[0]
+            logger.info(f"Fallback to first column: {question_col}")
         
         # Process petitions
         file_hash = compute_hash(content.decode('latin-1', errors='ignore'))
