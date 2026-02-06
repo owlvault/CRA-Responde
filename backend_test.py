@@ -147,10 +147,10 @@ class SIRPAseoAPITester:
                 tmp_file_path = tmp_file.name
             
             try:
-                # Upload the file
+                # Upload the file - use requests without session for multipart
                 with open(tmp_file_path, 'rb') as f:
                     files = {'file': ('test_petitions.xlsx', f, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')}
-                    response = self.session.post(f"{self.api_base}/upload-excel", files=files)
+                    response = requests.post(f"{self.api_base}/upload-excel", files=files)
                 
                 success = response.status_code == 200
                 if success:
