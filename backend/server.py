@@ -498,11 +498,16 @@ async def upload_excel(file: UploadFile = File(...)):
         logger.info(f"Excel loaded with columns: {list(df.columns)}")
         logger.info(f"Total rows: {len(df)}")
         
+        # ============ VALIDACIÓN DE ESTRUCTURA ============
         if df.empty:
             raise HTTPException(status_code=400, detail="El archivo Excel está vacío")
         
+        if len(df.columns) < 1:
+            raise HTTPException(status_code=400, detail="El archivo Excel no tiene columnas válidas")
+        
         # Find the question column - multiple detection strategies
         question_col = None
+        detection_method = None
         
         # Strategy 1: Look for columns with common question-related names
         question_keywords = ['pregunta', 'question', 'consulta', 'peticion', 'solicitud', 'modelo', 'unica', 'descripcion']
@@ -510,29 +515,58 @@ async def upload_excel(file: UploadFile = File(...)):
             col_lower = str(col).lower()
             if any(kw in col_lower for kw in question_keywords):
                 question_col = col
+                detection_method = f"keyword_match:{col}"
                 logger.info(f"Found question column by keyword: {col}")
                 break
         
         # Strategy 2: Column H (index 7) as specified in requirements
         if question_col is None and len(df.columns) > 7:
-            question_col = df.columns[7]
-            logger.info(f"Using column H (index 7): {question_col}")
+            potential_col = df.columns[7]
+            # Validate that column H has text content
+            if df[potential_col].dtype == 'object' and df[potential_col].notna().sum() > 0:
+                question_col = potential_col
+                detection_method = "column_H_index"
+                logger.info(f"Using column H (index 7): {question_col}")
         
         # Strategy 3: First text column with longest average content
         if question_col is None:
             text_cols = []
             for col in df.columns:
                 if df[col].dtype == 'object':
-                    avg_len = df[col].dropna().astype(str).str.len().mean()
-                    text_cols.append((col, avg_len))
+                    non_null = df[col].dropna()
+                    if len(non_null) > 0:
+                        avg_len = non_null.astype(str).str.len().mean()
+                        text_cols.append((col, avg_len, len(non_null)))
             if text_cols:
-                question_col = max(text_cols, key=lambda x: x[1])[0]
+                # Prefer columns with more content and more non-null values
+                best_col = max(text_cols, key=lambda x: (x[1] * 0.7 + x[2] * 0.3))
+                question_col = best_col[0]
+                detection_method = f"longest_text:{question_col}"
                 logger.info(f"Using longest text column: {question_col}")
         
         # Strategy 4: Fallback to first column
         if question_col is None:
             question_col = df.columns[0]
+            detection_method = "fallback_first"
             logger.info(f"Fallback to first column: {question_col}")
+        
+        # ============ VALIDACIÓN DE CONTENIDO ============
+        # Check if the detected column has valid content
+        valid_questions = df[question_col].dropna()
+        valid_questions = valid_questions[valid_questions.astype(str).str.strip() != '']
+        valid_questions = valid_questions[valid_questions.astype(str) != 'nan']
+        
+        if len(valid_questions) == 0:
+            raise HTTPException(
+                status_code=400, 
+                detail=f"La columna '{question_col}' no contiene preguntas válidas. "
+                       f"Asegúrese de que el archivo tenga datos en la columna correcta."
+            )
+        
+        # Warn if less than 50% of rows have valid questions
+        validity_rate = len(valid_questions) / len(df) * 100
+        if validity_rate < 50:
+            logger.warning(f"Low validity rate: {validity_rate:.1f}% of rows have valid questions")
         
         # Process petitions
         file_hash = compute_hash(content.decode('latin-1', errors='ignore'))
@@ -544,10 +578,12 @@ async def upload_excel(file: UploadFile = File(...)):
         
         petitions = []
         unique_hashes = set()
+        skipped_rows = 0
         
-        for _, row in df.iterrows():
+        for idx, row in df.iterrows():
             question = str(row[question_col]).strip()
-            if not question or question == 'nan':
+            if not question or question == 'nan' or question == 'None' or len(question) < 10:
+                skipped_rows += 1
                 continue
             
             q_hash = compute_hash(question)
