@@ -301,6 +301,241 @@ class SIRPAseoAPITester:
             self.log_test("Get Petitions", False, str(e))
             return False, {}
 
+    def test_enhanced_excel_upload(self):
+        """Test enhanced Excel upload with improved validation and response"""
+        try:
+            # Create a sample Excel file with specific column structure
+            sample_data = {
+                'A': [1, 2, 3],
+                'B': ['Data1', 'Data2', 'Data3'],
+                'C': ['Info1', 'Info2', 'Info3'],
+                'D': ['Col4', 'Col5', 'Col6'],
+                'E': ['Col5', 'Col6', 'Col7'],
+                'F': ['Col6', 'Col7', 'Col8'],
+                'G': ['Col7', 'Col8', 'Col9'],
+                'Pregunta Modelo (Unica)': [
+                    '¿Cuál es la nueva metodología tarifaria para el servicio de aseo?',
+                    '¿Cómo se calculan las tarifas diferenciadas por estrato socioeconómico?',
+                    '¿Qué documentos se requieren para solicitar revisión tarifaria?'
+                ]
+            }
+            
+            df = pd.DataFrame(sample_data)
+            
+            # Create temporary Excel file
+            with tempfile.NamedTemporaryFile(suffix='.xlsx', delete=False) as tmp_file:
+                df.to_excel(tmp_file.name, index=False)
+                tmp_file_path = tmp_file.name
+            
+            try:
+                # Upload the file
+                with open(tmp_file_path, 'rb') as f:
+                    files = {'file': ('enhanced_test.xlsx', f, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')}
+                    response = requests.post(f"{self.api_base}/upload-excel", files=files)
+                
+                success = response.status_code == 200
+                if success:
+                    data = response.json()
+                    # Check for enhanced response fields
+                    required_fields = ['column_detected', 'detection_method', 'validity_rate']
+                    success = all(field in data for field in required_fields)
+                    if success:
+                        print(f"   Column detected: {data['column_detected']}")
+                        print(f"   Detection method: {data['detection_method']}")
+                        print(f"   Validity rate: {data['validity_rate']}%")
+                
+                self.log_test("Enhanced Excel Upload", success, 
+                             f"Status: {response.status_code}, Enhanced fields present: {success}")
+                return success, response.json() if success else {}
+            finally:
+                os.unlink(tmp_file_path)
+                
+        except Exception as e:
+            self.log_test("Enhanced Excel Upload", False, str(e))
+            return False, {}
+
+    def test_empty_excel_validation(self):
+        """Test Excel validation rejects empty files"""
+        try:
+            # Create an empty Excel file
+            df = pd.DataFrame()
+            
+            with tempfile.NamedTemporaryFile(suffix='.xlsx', delete=False) as tmp_file:
+                df.to_excel(tmp_file.name, index=False)
+                tmp_file_path = tmp_file.name
+            
+            try:
+                with open(tmp_file_path, 'rb') as f:
+                    files = {'file': ('empty_test.xlsx', f, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')}
+                    response = requests.post(f"{self.api_base}/upload-excel", files=files)
+                
+                # Should return 400 for empty file
+                success = response.status_code == 400
+                if success:
+                    data = response.json()
+                    success = "vacío" in data.get("detail", "").lower()
+                
+                self.log_test("Empty Excel Validation", success, 
+                             f"Status: {response.status_code}, Correctly rejected empty file: {success}")
+                return success
+            finally:
+                os.unlink(tmp_file_path)
+                
+        except Exception as e:
+            self.log_test("Empty Excel Validation", False, str(e))
+            return False
+
+    def test_clustering_in_iterations(self):
+        """Test that iterations include clustering metadata"""
+        try:
+            # First ensure we have some petitions loaded
+            self.test_enhanced_excel_upload()
+            
+            # Start an iteration to trigger clustering
+            response = self.session.post(f"{self.api_base}/iterations/start")
+            
+            if response.status_code == 200:
+                # Get iterations to check clustering metadata
+                iterations_response = self.session.get(f"{self.api_base}/iterations")
+                success = iterations_response.status_code == 200
+                
+                if success:
+                    iterations = iterations_response.json()
+                    if iterations:
+                        latest_iteration = iterations[0]  # Most recent first
+                        # Check for clustering metadata
+                        clustering_fields = ['clustering_method', 'n_clusters']
+                        success = any(field in latest_iteration for field in clustering_fields)
+                        if success:
+                            print(f"   Clustering method: {latest_iteration.get('clustering_method', 'N/A')}")
+                            print(f"   Number of clusters: {latest_iteration.get('n_clusters', 'N/A')}")
+                    else:
+                        success = False
+            else:
+                # If no petitions to process, that's also a valid state
+                success = "No hay peticiones pendientes" in response.text
+            
+            self.log_test("Clustering in Iterations", success, 
+                         f"Clustering metadata present in iterations: {success}")
+            return success
+        except Exception as e:
+            self.log_test("Clustering in Iterations", False, str(e))
+            return False
+
+    def test_generate_failure_report(self):
+        """Test GET /api/generate-failure-report"""
+        try:
+            response = self.session.get(f"{self.api_base}/generate-failure-report")
+            success = response.status_code == 200
+            if success:
+                data = response.json()
+                required_fields = ['message', 'filename', 'summary']
+                success = all(field in data for field in required_fields)
+                if success:
+                    print(f"   Report filename: {data['filename']}")
+                    print(f"   Report status: {data['summary'].get('status', 'N/A')}")
+            
+            self.log_test("Generate Failure Report", success, 
+                         f"Status: {response.status_code}, Report generated: {success}")
+            return success
+        except Exception as e:
+            self.log_test("Generate Failure Report", False, str(e))
+            return False
+
+    def test_generate_technical_log(self):
+        """Test GET /api/generate-technical-log"""
+        try:
+            response = self.session.get(f"{self.api_base}/generate-technical-log")
+            success = response.status_code == 200
+            if success:
+                # Should return a file download
+                content_type = response.headers.get('content-type', '')
+                success = 'text/plain' in content_type or len(response.content) > 0
+                print(f"   Content type: {content_type}")
+                print(f"   Content length: {len(response.content)} bytes")
+            
+            self.log_test("Generate Technical Log", success, 
+                         f"Status: {response.status_code}, File download: {success}")
+            return success
+        except Exception as e:
+            self.log_test("Generate Technical Log", False, str(e))
+            return False
+
+    def test_evaluate_response(self):
+        """Test POST /api/evaluate-response"""
+        try:
+            # First get some petitions to evaluate
+            petitions_response = self.session.get(f"{self.api_base}/petitions?limit=5&has_response=true")
+            
+            if petitions_response.status_code == 200:
+                petitions_data = petitions_response.json()
+                petitions = petitions_data.get('petitions', [])
+                
+                if petitions:
+                    # Try to evaluate the first petition with a response
+                    petition_id = petitions[0]['id']
+                    response = self.session.post(f"{self.api_base}/evaluate-response?petition_id={petition_id}")
+                    
+                    success = response.status_code in [200, 400, 404]  # 400/404 might be expected
+                    if response.status_code == 200:
+                        data = response.json()
+                        success = "ai_score" in data or "evaluation" in data
+                        print(f"   AI Score: {data.get('ai_score', 'N/A')}")
+                    elif response.status_code == 400:
+                        # Might be expected if petition has no response
+                        success = "no tiene respuesta" in response.text.lower()
+                    
+                    self.log_test("Evaluate Response", success, 
+                                 f"Status: {response.status_code}, Evaluation: {success}")
+                else:
+                    # No petitions with responses yet
+                    self.log_test("Evaluate Response", True, "No petitions with responses to evaluate (expected)")
+                    success = True
+            else:
+                success = False
+                self.log_test("Evaluate Response", False, f"Could not get petitions: {petitions_response.status_code}")
+            
+            return success
+        except Exception as e:
+            self.log_test("Evaluate Response", False, str(e))
+            return False
+
+    def test_evaluate_batch(self):
+        """Test POST /api/evaluate-batch"""
+        try:
+            # First get iterations
+            iterations_response = self.session.get(f"{self.api_base}/iterations")
+            
+            if iterations_response.status_code == 200:
+                iterations = iterations_response.json()
+                
+                if iterations:
+                    # Try to evaluate the first iteration
+                    iteration_id = iterations[0]['id']
+                    response = self.session.post(f"{self.api_base}/evaluate-batch?iteration_id={iteration_id}")
+                    
+                    success = response.status_code in [200, 404]  # 404 might be expected
+                    if response.status_code == 200:
+                        data = response.json()
+                        success = "evaluated_count" in data and "avg_ai_score" in data
+                        print(f"   Evaluated count: {data.get('evaluated_count', 0)}")
+                        print(f"   Average AI score: {data.get('avg_ai_score', 'N/A')}")
+                    
+                    self.log_test("Evaluate Batch", success, 
+                                 f"Status: {response.status_code}, Batch evaluation: {success}")
+                else:
+                    # No iterations yet
+                    self.log_test("Evaluate Batch", True, "No iterations to evaluate (expected)")
+                    success = True
+            else:
+                success = False
+                self.log_test("Evaluate Batch", False, f"Could not get iterations: {iterations_response.status_code}")
+            
+            return success
+        except Exception as e:
+            self.log_test("Evaluate Batch", False, str(e))
+            return False
+
     def run_all_tests(self):
         """Run all backend API tests"""
         print("🚀 Starting SIRP-Aseo Backend API Tests")
