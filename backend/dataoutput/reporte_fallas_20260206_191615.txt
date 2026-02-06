@@ -1,0 +1,30 @@
+============================================================
+REPORTE DE ANÁLISIS DE FALLAS - SIRP-Aseo
+============================================================
+Fecha: 2026-02-06T19:16:15.433084+00:00
+Iteraciones completadas: 1
+Calidad promedio alcanzada: 0.00/5.0
+Umbral requerido: 4.0/5.0
+
+------------------------------------------------------------
+DIAGNÓSTICO:
+------------------------------------------------------------
+⚠️ CRÍTICO: Calidad muy baja detectada
+   Causa probable: Base de conocimiento insuficiente o inadecuada
+   Recomendación: Revisar y ampliar documentos en la base de conocimiento
+
+------------------------------------------------------------
+PREGUNTAS CON MENOR CALIFICACIÓN:
+------------------------------------------------------------
+------------------------------------------------------------
+RECOMENDACIONES PARA NUEVO CICLO:
+------------------------------------------------------------
+1. Revisar los documentos de la base de conocimiento
+2. Agregar documentación para preguntas no cubiertas
+3. Ajustar el umbral de similitud para caché
+4. Considerar aumentar el tamaño de muestra por iteración
+5. Revisar y corregir ejemplos de entrenamiento aprobados
+
+============================================================
+FIN DEL REPORTE
+============================================================
