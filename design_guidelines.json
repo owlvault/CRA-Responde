@@ -1,0 +1,123 @@
+{
+  "typography": {
+    "font_family": {
+      "headings": "Manrope, sans-serif",
+      "body": "IBM Plex Sans, sans-serif",
+      "mono": "JetBrains Mono, monospace"
+    },
+    "usage_rules": {
+      "headings": "Use Manrope for all h1-h6. Weight: Bold (700) or ExtraBold (800) for H1/H2. Medium (500) for H3-H6. Tracking: tight (-0.02em).",
+      "body": "Use IBM Plex Sans for all paragraphs, labels, and data tables. Weight: Regular (400) for text, Medium (500) for labels.",
+      "numbers": "Use tabular-nums class for all data metrics and tables to ensure alignment."
+    },
+    "installation": "Import fonts via Google Fonts in index.css: @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Manrope:wght@400;500;700;800&family=JetBrains+Mono:wght@400;500&display=swap');"
+  },
+  "colors": {
+    "palette": {
+      "primary": {
+        "DEFAULT": "#0f172a",
+        "foreground": "#f8fafc",
+        "description": "Deep Slate Blue (Slate-900) - Authority, Government, Formal"
+      },
+      "secondary": {
+        "DEFAULT": "#f1f5f9",
+        "foreground": "#0f172a",
+        "description": "Light Slate (Slate-100) - Backgrounds, subtle interactions"
+      },
+      "accent": {
+        "DEFAULT": "#0d9488",
+        "foreground": "#ffffff",
+        "description": "Teal (Teal-600) - Success, Cleanliness (Aseo), Progress"
+      },
+      "destructive": {
+        "DEFAULT": "#ef4444",
+        "foreground": "#ffffff",
+        "description": "Red (Red-500) - Errors, Critical Alerts"
+      },
+      "warning": {
+        "DEFAULT": "#d97706",
+        "foreground": "#ffffff",
+        "description": "Amber (Amber-600) - Pending, Attention Needed"
+      },
+      "background": "#f8fafc",
+      "foreground": "#0f172a",
+      "card": "#ffffff",
+      "card_foreground": "#0f172a",
+      "border": "#e2e8f0",
+      "input": "#e2e8f0",
+      "ring": "#0f172a"
+    },
+    "theme_strategy": "Light Mode Primary. Dark Mode optional but secondary. The interface must feel like 'Digital Paper' - crisp, high contrast, no muddy greys."
+  },
+  "visual_enhancers": {
+    "radius": "0.375rem",
+    "shadows": {
+      "card": "0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)",
+      "hover": "0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)"
+    },
+    "borders": "Use 1px solid borders (border-slate-200) for definition. Avoid relying solely on shadows.",
+    "glassmorphism": "Use only for sticky headers: bg-white/80 backdrop-blur-md border-b border-slate-200/50.",
+    "textures": "None. Keep it clean and flat for maximum data legibility."
+  },
+  "layout": {
+    "grid_system": "Bento Grid Mode B (High Density)",
+    "container_padding": "p-6 or p-8 for main containers. p-4 for inner cards.",
+    "gap_strategy": "gap-4 for dashboard widgets (tight). gap-8 for page sections (loose).",
+    "max_width": "max-w-7xl mx-auto for main dashboard content.",
+    "sidebar": "Fixed left sidebar (w-64) for navigation. Collapsible on mobile."
+  },
+  "components": {
+    "buttons": {
+      "style": "rounded-md font-medium transition-all active:scale-95",
+      "primary": "bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm",
+      "secondary": "bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 shadow-sm",
+      "ghost": "hover:bg-slate-100 text-slate-600"
+    },
+    "cards": {
+      "style": "bg-white rounded-md border border-slate-200 shadow-sm",
+      "header": "p-6 border-b border-slate-100",
+      "content": "p-6"
+    },
+    "inputs": {
+      "style": "rounded-md border-slate-200 focus:ring-2 focus:ring-primary/20 focus:border-primary bg-white"
+    },
+    "tables": {
+      "style": "w-full text-sm text-left",
+      "header": "bg-slate-50 text-slate-500 font-medium uppercase tracking-wider text-xs py-3 px-4",
+      "row": "border-b border-slate-100 hover:bg-slate-50/50 transition-colors",
+      "cell": "py-3 px-4 text-slate-700"
+    },
+    "charts": {
+      "library": "Recharts (via Shadcn)",
+      "colors": ["#0f172a", "#0d9488", "#d97706", "#64748b", "#ef4444"],
+      "style": "Minimalist. Remove grid lines if possible, or make them very subtle (stroke-slate-100)."
+    }
+  },
+  "image_urls": {
+    "login_background": {
+      "url": "https://images.unsplash.com/photo-1758846946193-64fade0d6b3e?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NTN8MHwxfHNlYXJjaHw0fHxtb2Rlcm4lMjBtaW5pbWFsaXN0JTIwb2ZmaWNlJTIwYXJjaGl0ZWN0dXJlJTIwYWJzdHJhY3R8ZW58MHx8fHwxNzcwMzc5ODkwfDA&ixlib=rb-4.1.0&q=85",
+      "description": "Abstract modern building facade with geometric patterns. Use as a subtle background for the login page or sidebar with an overlay."
+    },
+    "dashboard_placeholder": {
+      "url": "https://images.unsplash.com/photo-1763567709942-2bfb3532f698?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NTN8MHwxfHNlYXJjaHwzfHxtb2Rlcm4lMjBtaW5pbWFsaXN0JTIwb2ZmaWNlJTIwYXJjaGl0ZWN0dXJlJTIwYWJzdHJhY3R8ZW58MHx8fHwxNzcwMzc5ODkwfDA&ixlib=rb-4.1.0&q=85",
+      "description": "Modern atrium. Use for empty states or 'Welcome' widgets."
+    }
+  },
+  "icons": {
+    "library": "lucide-react",
+    "style": "Stroke width 1.5px or 2px. Color: slate-500 (default), primary (active)."
+  },
+  "universal_guidelines": [
+    "DO NOT use gradients for backgrounds. Use solid colors or subtle noise textures if absolutely necessary.",
+    "DO NOT use emojis. Use Lucide icons for all visual indicators.",
+    "Ensure all text has a contrast ratio of at least 4.5:1 against its background.",
+    "Use 'data-testid' attributes for all interactive elements (buttons, inputs, links).",
+    "Language must be Spanish (es-ES or es-LATAM).",
+    "Date format: DD/MM/YYYY.",
+    "Currency format: $ (COP/USD) with commas for thousands.",
+    "Never center text in data tables. Align text left, numbers right.",
+    "Use 'sonner' for toast notifications.",
+    "Components must use named exports."
+  ],
+  "instructions_to_main_agent": "You are building a high-trust government dashboard. Precision is key. Do not add unnecessary animations or 'fun' elements. Focus on data density, clarity, and speed. Implement the 'Bento' grid for the main dashboard view. Use the defined color palette strictly."
+}
