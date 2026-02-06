@@ -644,6 +644,7 @@ async def upload_excel(file: UploadFile = File(...)):
 # --- Documents (Knowledge Base) ---
 @api_router.post("/documents")
 async def upload_document(file: UploadFile = File(...), doc_type: str = "methodology"):
+    """Upload a single document to the knowledge base"""
     content = await file.read()
     text_content = content.decode('utf-8', errors='ignore')
     
@@ -677,6 +678,95 @@ async def upload_document(file: UploadFile = File(...), doc_type: str = "methodo
         "message": "Documento agregado a la base de conocimiento",
         "document_id": doc.id,
         "chunks_created": len(chunks)
+    }
+
+@api_router.post("/documents/batch")
+async def upload_multiple_documents(files: List[UploadFile] = File(...), doc_type: str = "methodology"):
+    """Upload multiple documents to the knowledge base at once"""
+    results = []
+    total_chunks = 0
+    errors = []
+    
+    for file in files:
+        try:
+            content = await file.read()
+            
+            # Detect file type and extract text
+            filename_lower = file.filename.lower()
+            
+            if filename_lower.endswith('.pdf'):
+                # For PDF files, try to extract text (basic support)
+                try:
+                    import io
+                    # Simple text extraction from PDF (works for text-based PDFs)
+                    text_content = content.decode('latin-1', errors='ignore')
+                    # Remove binary garbage
+                    text_content = ''.join(char for char in text_content if char.isprintable() or char in '\n\r\t')
+                except:
+                    text_content = f"[PDF file: {file.filename} - content extraction limited]"
+            else:
+                # Text-based files
+                text_content = content.decode('utf-8', errors='ignore')
+            
+            if len(text_content.strip()) < 10:
+                errors.append({"filename": file.filename, "error": "Archivo vacío o sin contenido legible"})
+                continue
+            
+            # Chunk the document
+            chunk_size = 1000
+            overlap = 100  # Add overlap for better context
+            chunks = []
+            for i in range(0, len(text_content), chunk_size - overlap):
+                chunk = text_content[i:i + chunk_size]
+                if len(chunk.strip()) > 50:  # Only add meaningful chunks
+                    chunks.append(chunk)
+            
+            if not chunks:
+                errors.append({"filename": file.filename, "error": "No se pudieron generar fragmentos válidos"})
+                continue
+            
+            doc = DocumentModel(
+                name=file.filename,
+                doc_type=doc_type,
+                content=text_content[:10000],  # Store first 10k chars only
+                chunks_count=len(chunks)
+            )
+            
+            # Save to MongoDB
+            doc_dict = doc.model_dump()
+            doc_dict['created_at'] = doc_dict['created_at'].isoformat()
+            await db.documents.insert_one(doc_dict)
+            
+            # Add to ChromaDB
+            ids = [f"{doc.id}_chunk_{i}" for i in range(len(chunks))]
+            metadatas = [{"doc_id": doc.id, "doc_type": doc_type, "chunk_index": i, "filename": file.filename} for i in range(len(chunks))]
+            
+            knowledge_collection.add(
+                documents=chunks,
+                ids=ids,
+                metadatas=metadatas
+            )
+            
+            total_chunks += len(chunks)
+            results.append({
+                "filename": file.filename,
+                "document_id": doc.id,
+                "chunks_created": len(chunks),
+                "status": "success"
+            })
+            
+            logger.info(f"Document uploaded: {file.filename} - {len(chunks)} chunks")
+            
+        except Exception as e:
+            logger.error(f"Error processing file {file.filename}: {e}")
+            errors.append({"filename": file.filename, "error": str(e)})
+    
+    return {
+        "message": f"{len(results)} documento(s) agregado(s) a la base de conocimiento",
+        "total_documents": len(results),
+        "total_chunks": total_chunks,
+        "documents": results,
+        "errors": errors if errors else None
     }
 
 @api_router.get("/documents")
