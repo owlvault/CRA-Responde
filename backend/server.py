@@ -16,6 +16,8 @@ import pandas as pd
 import numpy as np
 from sklearn.cluster import KMeans
 from sklearn.metrics.pairwise import cosine_similarity
+from sklearn.feature_extraction.text import TfidfVectorizer
+import hdbscan
 import chromadb
 from chromadb.config import Settings
 import aiofiles
