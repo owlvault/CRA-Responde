@@ -1,11 +1,12 @@
-import { useState, useEffect } from "react";
-import { getDocuments, uploadDocument, deleteDocument } from "@/lib/api";
+import { useState, useEffect, useCallback } from "react";
+import { getDocuments, uploadMultipleDocuments, deleteDocument } from "@/lib/api";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Progress } from "@/components/ui/progress";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Select,
   SelectContent,
@@ -34,6 +35,10 @@ import {
   RefreshCw,
   Database,
   AlertCircle,
+  Files,
+  CheckCircle2,
+  XCircle,
+  File,
 } from "lucide-react";
 
 const docTypeConfig = {
@@ -46,8 +51,11 @@ export const ConocimientoPage = () => {
   const [documents, setDocuments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
-  const [selectedFile, setSelectedFile] = useState(null);
+  const [selectedFiles, setSelectedFiles] = useState([]);
   const [docType, setDocType] = useState("methodology");
+  const [dragActive, setDragActive] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadResults, setUploadResults] = useState(null);
 
   const fetchDocuments = async () => {
     try {
@@ -64,28 +72,97 @@ export const ConocimientoPage = () => {
     fetchDocuments();
   }, []);
 
+  const handleDrag = useCallback((e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.type === "dragenter" || e.type === "dragover") {
+      setDragActive(true);
+    } else if (e.type === "dragleave") {
+      setDragActive(false);
+    }
+  }, []);
+
+  const handleDrop = useCallback((e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragActive(false);
+    
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      const files = Array.from(e.dataTransfer.files);
+      const validFiles = files.filter(f => 
+        f.name.match(/\.(txt|md|pdf|docx|doc)$/i)
+      );
+      
+      if (validFiles.length < files.length) {
+        toast.warning(`${files.length - validFiles.length} archivo(s) ignorado(s) por formato no soportado`);
+      }
+      
+      if (validFiles.length > 0) {
+        setSelectedFiles(prev => [...prev, ...validFiles]);
+        setUploadResults(null);
+      }
+    }
+  }, []);
+
   const handleFileSelect = (e) => {
-    if (e.target.files && e.target.files[0]) {
-      setSelectedFile(e.target.files[0]);
+    if (e.target.files && e.target.files.length > 0) {
+      const files = Array.from(e.target.files);
+      setSelectedFiles(prev => [...prev, ...files]);
+      setUploadResults(null);
     }
   };
 
+  const removeFile = (index) => {
+    setSelectedFiles(prev => prev.filter((_, i) => i !== index));
+  };
+
+  const clearFiles = () => {
+    setSelectedFiles([]);
+    setUploadResults(null);
+  };
+
   const handleUpload = async () => {
-    if (!selectedFile) {
-      toast.error("Seleccione un archivo primero");
+    if (selectedFiles.length === 0) {
+      toast.error("Seleccione al menos un archivo");
       return;
     }
 
     setUploading(true);
+    setUploadProgress(10);
+    
     try {
-      const response = await uploadDocument(selectedFile, docType);
-      toast.success(`Documento agregado: ${response.data.chunks_created} fragmentos indexados`);
-      setSelectedFile(null);
+      // Simulate progress
+      const progressInterval = setInterval(() => {
+        setUploadProgress(prev => Math.min(prev + 10, 90));
+      }, 500);
+      
+      const response = await uploadMultipleDocuments(selectedFiles, docType);
+      
+      clearInterval(progressInterval);
+      setUploadProgress(100);
+      
+      setUploadResults(response.data);
+      
+      const successCount = response.data.documents?.length || 0;
+      const errorCount = response.data.errors?.length || 0;
+      
+      if (successCount > 0 && errorCount === 0) {
+        toast.success(`${successCount} documento(s) agregado(s) - ${response.data.total_chunks} fragmentos indexados`);
+      } else if (successCount > 0 && errorCount > 0) {
+        toast.warning(`${successCount} documento(s) agregado(s), ${errorCount} con errores`);
+      } else {
+        toast.error("No se pudieron procesar los documentos");
+      }
+      
+      setSelectedFiles([]);
       fetchDocuments();
+      
     } catch (error) {
-      toast.error("Error al cargar documento");
+      toast.error("Error al cargar documentos");
+      console.error(error);
     } finally {
       setUploading(false);
+      setTimeout(() => setUploadProgress(0), 1000);
     }
   };
 
@@ -99,6 +176,9 @@ export const ConocimientoPage = () => {
     }
   };
 
+  // Calculate total chunks
+  const totalChunks = documents.reduce((acc, doc) => acc + (doc.chunks_count || 0), 0);
+
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -110,25 +190,33 @@ export const ConocimientoPage = () => {
   return (
     <div className="space-y-6" data-testid="conocimiento-page">
       {/* Header */}
-      <div>
-        <h1 className="text-2xl font-heading font-bold text-foreground">
-          Base de Conocimiento
-        </h1>
-        <p className="text-muted-foreground mt-1">
-          Gestione los documentos que alimentan el sistema RAG
-        </p>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-heading font-bold text-foreground">
+            Base de Conocimiento
+          </h1>
+          <p className="text-muted-foreground mt-1">
+            Gestione los documentos que alimentan el sistema RAG
+          </p>
+        </div>
+        <div className="flex items-center gap-4">
+          <div className="text-right">
+            <p className="text-sm text-muted-foreground">Total indexado</p>
+            <p className="text-lg font-bold">{documents.length} docs · {totalChunks} fragmentos</p>
+          </div>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Upload Card */}
-        <Card data-testid="upload-document-card">
+        {/* Upload Card - Multiple Files */}
+        <Card className="lg:col-span-1" data-testid="upload-document-card">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <Upload className="h-5 w-5" />
-              Agregar Documento
+              <Files className="h-5 w-5" />
+              Cargar Documentos
             </CardTitle>
             <CardDescription>
-              Cargue documentos para expandir la base de conocimiento
+              Arrastre múltiples archivos o selecciónelos
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -146,28 +234,92 @@ export const ConocimientoPage = () => {
               </Select>
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="doc-file">Archivo</Label>
-              <Input
-                id="doc-file"
+            {/* Drop Zone */}
+            <div
+              className={`border-2 border-dashed rounded-lg p-6 text-center cursor-pointer transition-all ${
+                dragActive 
+                  ? 'border-primary bg-primary/5' 
+                  : 'border-muted-foreground/25 hover:border-primary/50'
+              }`}
+              onDragEnter={handleDrag}
+              onDragLeave={handleDrag}
+              onDragOver={handleDrag}
+              onDrop={handleDrop}
+              onClick={() => document.getElementById('multi-file-input').click()}
+              data-testid="drop-zone"
+            >
+              <input
+                id="multi-file-input"
                 type="file"
-                accept=".txt,.md,.pdf,.docx"
+                multiple
+                accept=".txt,.md,.pdf,.docx,.doc"
                 onChange={handleFileSelect}
-                className="cursor-pointer"
-                data-testid="doc-file-input"
+                className="hidden"
               />
-              {selectedFile && (
-                <p className="text-sm text-muted-foreground">
-                  Seleccionado: {selectedFile.name}
-                </p>
-              )}
+              <Upload className="h-8 w-8 mx-auto text-muted-foreground mb-2" />
+              <p className="text-sm font-medium">
+                Arrastre archivos aquí
+              </p>
+              <p className="text-xs text-muted-foreground mt-1">
+                o haga clic para seleccionar
+              </p>
+              <p className="text-xs text-muted-foreground mt-2">
+                Formatos: .txt, .md, .pdf, .docx
+              </p>
             </div>
 
+            {/* Selected Files List */}
+            {selectedFiles.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <Label>{selectedFiles.length} archivo(s) seleccionado(s)</Label>
+                  <Button variant="ghost" size="sm" onClick={clearFiles}>
+                    Limpiar
+                  </Button>
+                </div>
+                <ScrollArea className="h-32 rounded-md border p-2">
+                  <div className="space-y-1">
+                    {selectedFiles.map((file, index) => (
+                      <div 
+                        key={index} 
+                        className="flex items-center justify-between text-sm p-1 rounded hover:bg-muted"
+                      >
+                        <div className="flex items-center gap-2 truncate">
+                          <File className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                          <span className="truncate">{file.name}</span>
+                        </div>
+                        <Button 
+                          variant="ghost" 
+                          size="icon" 
+                          className="h-6 w-6 flex-shrink-0"
+                          onClick={(e) => { e.stopPropagation(); removeFile(index); }}
+                        >
+                          <XCircle className="h-4 w-4 text-muted-foreground" />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                </ScrollArea>
+              </div>
+            )}
+
+            {/* Upload Progress */}
+            {uploading && (
+              <div className="space-y-2">
+                <div className="flex justify-between text-sm">
+                  <span>Procesando documentos...</span>
+                  <span>{uploadProgress}%</span>
+                </div>
+                <Progress value={uploadProgress} className="h-2" />
+              </div>
+            )}
+
+            {/* Upload Button */}
             <Button
               onClick={handleUpload}
-              disabled={!selectedFile || uploading}
+              disabled={selectedFiles.length === 0 || uploading}
               className="w-full"
-              data-testid="upload-document-btn"
+              data-testid="upload-documents-btn"
             >
               {uploading ? (
                 <>
@@ -177,10 +329,43 @@ export const ConocimientoPage = () => {
               ) : (
                 <>
                   <Upload className="h-4 w-4 mr-2" />
-                  Cargar Documento
+                  Cargar {selectedFiles.length > 0 ? `${selectedFiles.length} Documento(s)` : 'Documentos'}
                 </>
               )}
             </Button>
+
+            {/* Upload Results */}
+            {uploadResults && (
+              <div className={`p-3 rounded-md text-sm ${
+                uploadResults.errors?.length 
+                  ? 'bg-amber-50 border border-amber-200' 
+                  : 'bg-teal-50 border border-teal-200'
+              }`}>
+                <div className="flex items-center gap-2 mb-2">
+                  {uploadResults.errors?.length ? (
+                    <AlertCircle className="h-4 w-4 text-amber-600" />
+                  ) : (
+                    <CheckCircle2 className="h-4 w-4 text-teal-600" />
+                  )}
+                  <span className="font-medium">
+                    {uploadResults.total_documents} documento(s) procesado(s)
+                  </span>
+                </div>
+                <p className="text-muted-foreground">
+                  {uploadResults.total_chunks} fragmentos indexados
+                </p>
+                {uploadResults.errors?.length > 0 && (
+                  <div className="mt-2 pt-2 border-t border-amber-200">
+                    <p className="text-amber-700 font-medium">Errores:</p>
+                    {uploadResults.errors.map((err, i) => (
+                      <p key={i} className="text-amber-600 text-xs">
+                        • {err.filename}: {err.error}
+                      </p>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="pt-4 border-t">
               <div className="flex items-start gap-2 text-sm">
@@ -226,66 +411,68 @@ export const ConocimientoPage = () => {
                 </p>
               </div>
             ) : (
-              <div className="space-y-3">
-                {documents.map((doc) => {
-                  const config = docTypeConfig[doc.doc_type] || docTypeConfig.methodology;
-                  const DocIcon = config.icon;
-                  
-                  return (
-                    <div
-                      key={doc.id}
-                      className="flex items-center justify-between p-4 border rounded-md hover:bg-muted/50 transition-colors"
-                      data-testid={`document-${doc.id}`}
-                    >
-                      <div className="flex items-center gap-4">
-                        <div className={`p-2 rounded-md ${config.color}`}>
-                          <DocIcon className="h-5 w-5" />
-                        </div>
-                        <div>
-                          <p className="font-medium">{doc.name}</p>
-                          <div className="flex items-center gap-2 mt-1">
-                            <Badge variant="outline" className={config.color}>
-                              {config.label}
-                            </Badge>
-                            <span className="text-sm text-muted-foreground">
-                              {doc.chunks_count} fragmentos
-                            </span>
+              <ScrollArea className="h-[400px]">
+                <div className="space-y-3 pr-4">
+                  {documents.map((doc) => {
+                    const config = docTypeConfig[doc.doc_type] || docTypeConfig.methodology;
+                    const DocIcon = config.icon;
+                    
+                    return (
+                      <div
+                        key={doc.id}
+                        className="flex items-center justify-between p-4 border rounded-md hover:bg-muted/50 transition-colors"
+                        data-testid={`document-${doc.id}`}
+                      >
+                        <div className="flex items-center gap-4">
+                          <div className={`p-2 rounded-md ${config.color}`}>
+                            <DocIcon className="h-5 w-5" />
+                          </div>
+                          <div>
+                            <p className="font-medium">{doc.name}</p>
+                            <div className="flex items-center gap-2 mt-1">
+                              <Badge variant="outline" className={config.color}>
+                                {config.label}
+                              </Badge>
+                              <span className="text-sm text-muted-foreground">
+                                {doc.chunks_count} fragmentos
+                              </span>
+                            </div>
                           </div>
                         </div>
-                      </div>
-                      <AlertDialog>
-                        <AlertDialogTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="text-destructive hover:text-destructive"
-                            data-testid={`delete-doc-${doc.id}`}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </AlertDialogTrigger>
-                        <AlertDialogContent>
-                          <AlertDialogHeader>
-                            <AlertDialogTitle>Eliminar Documento</AlertDialogTitle>
-                            <AlertDialogDescription>
-                              ¿Está seguro de eliminar "{doc.name}"? Esta acción no se puede deshacer.
-                            </AlertDialogDescription>
-                          </AlertDialogHeader>
-                          <AlertDialogFooter>
-                            <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                            <AlertDialogAction
-                              onClick={() => handleDelete(doc.id)}
-                              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                        <AlertDialog>
+                          <AlertDialogTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="text-destructive hover:text-destructive"
+                              data-testid={`delete-doc-${doc.id}`}
                             >
-                              Eliminar
-                            </AlertDialogAction>
-                          </AlertDialogFooter>
-                        </AlertDialogContent>
-                      </AlertDialog>
-                    </div>
-                  );
-                })}
-              </div>
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </AlertDialogTrigger>
+                          <AlertDialogContent>
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>Eliminar Documento</AlertDialogTitle>
+                              <AlertDialogDescription>
+                                ¿Está seguro de eliminar "{doc.name}"? Esta acción no se puede deshacer y eliminará {doc.chunks_count} fragmentos de la base de conocimiento.
+                              </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                              <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                              <AlertDialogAction
+                                onClick={() => handleDelete(doc.id)}
+                                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                              >
+                                Eliminar
+                              </AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
+                      </div>
+                    );
+                  })}
+                </div>
+              </ScrollArea>
             )}
           </CardContent>
         </Card>
