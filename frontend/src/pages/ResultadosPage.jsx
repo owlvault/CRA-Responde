@@ -93,6 +93,20 @@ export const ResultadosPage = () => {
     window.open(getExportAllUrl(), '_blank');
   };
 
+  const handleGenerateFailureReport = async () => {
+    try {
+      const response = await generateFailureReport();
+      toast.success(`Reporte generado: ${response.data.filename}`);
+    } catch (error) {
+      toast.error("Error al generar reporte de fallas");
+    }
+  };
+
+  const handleDownloadTechnicalLog = () => {
+    window.open(getTechnicalLogUrl(), '_blank');
+    toast.success("Descargando log técnico...");
+  };
+
   const totalPages = Math.ceil(total / limit);
 
   return (
