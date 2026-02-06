@@ -419,11 +419,14 @@ async def upload_excel(file: UploadFile = File(...)):
             "total_rows": len(df),
             "unique_petitions": len(petitions),
             "estimated_cost": round(estimated_cost, 4),
-            "file_hash": file_hash
+            "file_hash": file_hash,
+            "column_used": str(question_col)
         }
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.error(f"Error processing Excel: {e}")
-        raise HTTPException(status_code=500, detail=f"Error procesando archivo: {str(e)}")
+        logger.error(f"Error processing Excel: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Error procesando archivo: {str(e)}. Verifique que el archivo sea un Excel válido con datos.")
 
 # --- Documents (Knowledge Base) ---
 @api_router.post("/documents")
