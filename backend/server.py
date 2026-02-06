@@ -619,13 +619,21 @@ async def upload_excel(file: UploadFile = File(...)):
             "status": "ready"
         })
         
+        # Calculate duplicates
+        duplicates_found = len(df) - len(petitions) - skipped_rows
+        
         return {
             "message": "Archivo procesado correctamente",
             "total_rows": len(df),
             "unique_petitions": len(petitions),
+            "duplicates_found": duplicates_found,
+            "skipped_rows": skipped_rows,
+            "validity_rate": round(len(petitions) / max(len(df), 1) * 100, 1),
             "estimated_cost": round(estimated_cost, 4),
             "file_hash": file_hash,
-            "column_used": str(question_col)
+            "column_detected": str(question_col),
+            "detection_method": detection_method,
+            "columns_available": list(df.columns)
         }
     except HTTPException:
         raise
