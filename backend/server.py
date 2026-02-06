@@ -76,6 +76,46 @@ logger = logging.getLogger(__name__)
 
 # ============== PYDANTIC MODELS ==============
 
+# --- User Models ---
+class UserRole:
+    ADMIN = "admin"
+    VALIDATOR = "validator"
+
+class UserCreate(BaseModel):
+    email: str
+    password: str
+    name: str
+    role: str = UserRole.VALIDATOR
+
+class UserLogin(BaseModel):
+    email: str
+    password: str
+
+class UserModel(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    email: str
+    name: str
+    role: str = UserRole.VALIDATOR
+    hashed_password: str
+    is_active: bool = True
+    assigned_petitions: List[str] = []  # IDs of petitions assigned to this validator
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class UserResponse(BaseModel):
+    id: str
+    email: str
+    name: str
+    role: str
+    is_active: bool
+    assigned_petitions_count: int = 0
+    created_at: datetime
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserResponse
+
 class ConfigModel(BaseModel):
     model_config = ConfigDict(extra="ignore")
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
