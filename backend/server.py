@@ -1,4 +1,5 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException, UploadFile, File, BackgroundTasks
+from fastapi.responses import FileResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -6,67 +7,833 @@ import os
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict
-from typing import List
+from typing import List, Optional, Dict, Any
 import uuid
 from datetime import datetime, timezone
-
+import json
+import hashlib
+import pandas as pd
+import numpy as np
+from sklearn.cluster import KMeans
+from sklearn.metrics.pairwise import cosine_similarity
+import chromadb
+from chromadb.config import Settings
+import aiofiles
+import asyncio
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
+
+# Directories
+DATA_INPUT_DIR = ROOT_DIR / 'datainput'
+DATA_OUTPUT_DIR = ROOT_DIR / 'dataoutput'
+KNOWLEDGE_DIR = ROOT_DIR / 'knowledge'
+STATE_FILE = ROOT_DIR / 'state.json'
+
+for d in [DATA_INPUT_DIR, DATA_OUTPUT_DIR, KNOWLEDGE_DIR]:
+    d.mkdir(exist_ok=True)
 
 # MongoDB connection
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# Create the main app without a prefix
-app = FastAPI()
+# ChromaDB for RAG
+chroma_client = chromadb.Client(Settings(anonymized_telemetry=False))
+try:
+    knowledge_collection = chroma_client.get_or_create_collection(
+        name="knowledge_base",
+        metadata={"description": "Base de conocimiento para SIRP-Aseo"}
+    )
+except:
+    knowledge_collection = chroma_client.create_collection(name="knowledge_base")
 
-# Create a router with the /api prefix
+# Emergent LLM Key
+EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY', '')
+
+app = FastAPI(title="SIRP-Aseo API", version="1.0.0")
 api_router = APIRouter(prefix="/api")
 
+# Configure logging
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+logger = logging.getLogger(__name__)
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
+# ============== PYDANTIC MODELS ==============
+
+class ConfigModel(BaseModel):
+    model_config = ConfigDict(extra="ignore")
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    cost_per_million_input: float = 0.075  # Gemini Flash default
+    cost_per_million_output: float = 0.30
+    similarity_threshold: float = 0.85
+    max_iterations: int = 5
+    sample_size_per_iteration: int = 15
+    quality_threshold: float = 4.0
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+class ConfigUpdate(BaseModel):
+    cost_per_million_input: Optional[float] = None
+    cost_per_million_output: Optional[float] = None
+    similarity_threshold: Optional[float] = None
+    max_iterations: Optional[int] = None
+    sample_size_per_iteration: Optional[int] = None
+    quality_threshold: Optional[float] = None
 
-# Add your routes to the router instead of directly to app
+class PetitionModel(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    question: str
+    question_hash: str
+    cluster_id: Optional[int] = None
+    response: Optional[str] = None
+    ai_score: Optional[float] = None
+    human_score: Optional[float] = None
+    iteration_generated: Optional[int] = None
+    is_approved: bool = False
+    is_cached: bool = False
+    tokens_input: int = 0
+    tokens_output: int = 0
+    cost: float = 0.0
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class IterationModel(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    iteration_number: int
+    status: str = "pending"  # pending, in_progress, awaiting_feedback, completed
+    total_questions: int = 0
+    processed_questions: int = 0
+    avg_quality: float = 0.0
+    total_cost: float = 0.0
+    total_tokens_input: int = 0
+    total_tokens_output: int = 0
+    started_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class DocumentModel(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    name: str
+    doc_type: str  # methodology, legal, training
+    content: str
+    chunks_count: int = 0
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class ProcessStateModel(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = "main_state"
+    current_iteration: int = 0
+    total_petitions: int = 0
+    processed_petitions: int = 0
+    unique_petitions: int = 0
+    cached_responses: int = 0
+    total_cost_estimated: float = 0.0
+    total_cost_real: float = 0.0
+    input_file_hash: Optional[str] = None
+    status: str = "idle"  # idle, processing, awaiting_feedback, completed, aborted
+    last_updated: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class FeedbackItem(BaseModel):
+    petition_id: str
+    score: float  # 0-5
+
+class FeedbackBatch(BaseModel):
+    iteration_id: str
+    feedbacks: List[FeedbackItem]
+
+class StatsResponse(BaseModel):
+    total_petitions: int
+    unique_petitions: int
+    processed_petitions: int
+    cached_responses: int
+    current_iteration: int
+    avg_quality: float
+    total_cost_estimated: float
+    total_cost_real: float
+    status: str
+    iterations: List[Dict[str, Any]]
+    quality_by_iteration: List[Dict[str, Any]]
+    cost_by_iteration: List[Dict[str, Any]]
+
+# ============== UTILITY FUNCTIONS ==============
+
+def compute_hash(text: str) -> str:
+    return hashlib.md5(text.strip().lower().encode()).hexdigest()
+
+async def get_config() -> ConfigModel:
+    doc = await db.config.find_one({"id": "main_config"}, {"_id": 0})
+    if doc:
+        if isinstance(doc.get('updated_at'), str):
+            doc['updated_at'] = datetime.fromisoformat(doc['updated_at'])
+        return ConfigModel(**doc)
+    config = ConfigModel(id="main_config")
+    doc = config.model_dump()
+    doc['updated_at'] = doc['updated_at'].isoformat()
+    await db.config.insert_one(doc)
+    return config
+
+async def get_state() -> ProcessStateModel:
+    doc = await db.process_state.find_one({"id": "main_state"}, {"_id": 0})
+    if doc:
+        if isinstance(doc.get('last_updated'), str):
+            doc['last_updated'] = datetime.fromisoformat(doc['last_updated'])
+        return ProcessStateModel(**doc)
+    state = ProcessStateModel()
+    doc = state.model_dump()
+    doc['last_updated'] = doc['last_updated'].isoformat()
+    await db.process_state.insert_one(doc)
+    return state
+
+async def update_state(updates: Dict[str, Any]):
+    updates['last_updated'] = datetime.now(timezone.utc).isoformat()
+    await db.process_state.update_one(
+        {"id": "main_state"},
+        {"$set": updates},
+        upsert=True
+    )
+
+async def generate_response_with_gemini(question: str, context: str, examples: List[Dict]) -> Dict:
+    """Generate response using Gemini via emergentintegrations"""
+    try:
+        from emergentintegrations.llm.chat import LlmChat, UserMessage
+        
+        examples_text = ""
+        if examples:
+            examples_text = "\n\n### EJEMPLOS APROBADOS DE RESPUESTAS PREVIAS:\n"
+            for ex in examples[:3]:
+                examples_text += f"\nPregunta: {ex['question']}\nRespuesta: {ex['response']}\n---"
+        
+        system_message = """Actúa como un experto legal y técnico en servicios públicos de aseo.
+Tu base de verdad es ÚNICAMENTE el contexto proporcionado sobre la Nueva Metodología Tarifaria.
+El tono debe ser formal, jurídico y empático, cumpliendo los lineamientos del Régimen Jurídico del Derecho de Petición.
+
+REGLAS IMPORTANTES:
+1. Solo usa información del contexto proporcionado.
+2. Si la información no está en el contexto, responde: "La información para responder esta petición no se encuentra en el marco de la Nueva Metodología Tarifaria provista."
+3. Usa un lenguaje técnico pero accesible.
+4. Cita las referencias normativas cuando sea pertinente.
+5. Estructura tu respuesta con claridad."""
+
+        chat = LlmChat(
+            api_key=EMERGENT_LLM_KEY,
+            session_id=f"sirp-{uuid.uuid4()}",
+            system_message=system_message
+        ).with_model("gemini", "gemini-2.5-flash")
+        
+        prompt = f"""### CONTEXTO DOCUMENTAL:
+{context}
+{examples_text}
+
+### PETICIÓN CIUDADANA:
+{question}
+
+### RESPUESTA:"""
+        
+        user_message = UserMessage(text=prompt)
+        response = await chat.send_message(user_message)
+        
+        # Estimate tokens (rough approximation)
+        tokens_input = len(prompt) // 4
+        tokens_output = len(response) // 4
+        
+        return {
+            "response": response,
+            "tokens_input": tokens_input,
+            "tokens_output": tokens_output
+        }
+    except Exception as e:
+        logger.error(f"Error generating response: {e}")
+        return {
+            "response": f"Error al generar respuesta: {str(e)}",
+            "tokens_input": 0,
+            "tokens_output": 0
+        }
+
+def get_relevant_context(question: str, n_results: int = 5) -> str:
+    """Retrieve relevant context from ChromaDB"""
+    try:
+        results = knowledge_collection.query(
+            query_texts=[question],
+            n_results=n_results
+        )
+        if results and results['documents']:
+            return "\n\n---\n\n".join(results['documents'][0])
+        return "No se encontró contexto relevante en la base de conocimiento."
+    except Exception as e:
+        logger.error(f"Error retrieving context: {e}")
+        return "Error al recuperar contexto."
+
+async def get_approved_examples() -> List[Dict]:
+    """Get approved examples for few-shot learning"""
+    examples = await db.petitions.find(
+        {"is_approved": True, "human_score": {"$gte": 4}},
+        {"_id": 0, "question": 1, "response": 1, "human_score": 1}
+    ).sort("human_score", -1).limit(5).to_list(5)
+    return examples
+
+# ============== API ENDPOINTS ==============
+
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"message": "SIRP-Aseo API v1.0", "status": "operational"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
+@api_router.get("/health")
+async def health_check():
+    return {"status": "healthy", "timestamp": datetime.now(timezone.utc).isoformat()}
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
+# --- Configuration ---
+@api_router.get("/config", response_model=ConfigModel)
+async def get_configuration():
+    return await get_config()
 
-# Include the router in the main app
+@api_router.put("/config", response_model=ConfigModel)
+async def update_configuration(config_update: ConfigUpdate):
+    config = await get_config()
+    update_data = config_update.model_dump(exclude_unset=True)
+    if update_data:
+        update_data['updated_at'] = datetime.now(timezone.utc).isoformat()
+        await db.config.update_one({"id": "main_config"}, {"$set": update_data})
+    return await get_config()
+
+# --- State ---
+@api_router.get("/state", response_model=ProcessStateModel)
+async def get_process_state():
+    return await get_state()
+
+@api_router.post("/state/reset")
+async def reset_state():
+    await db.process_state.delete_many({})
+    await db.petitions.delete_many({})
+    await db.iterations.delete_many({})
+    state = ProcessStateModel()
+    doc = state.model_dump()
+    doc['last_updated'] = doc['last_updated'].isoformat()
+    await db.process_state.insert_one(doc)
+    return {"message": "Estado reiniciado correctamente"}
+
+# --- File Upload ---
+@api_router.post("/upload-excel")
+async def upload_excel(file: UploadFile = File(...)):
+    if not file.filename.endswith(('.xlsx', '.xls')):
+        raise HTTPException(status_code=400, detail="Formato de archivo no válido. Use Excel (.xlsx o .xls)")
+    
+    file_path = DATA_INPUT_DIR / file.filename
+    async with aiofiles.open(file_path, 'wb') as f:
+        content = await file.read()
+        await f.write(content)
+    
+    # Read and process Excel
+    try:
+        df = pd.read_excel(file_path)
+        
+        # Find the question column (column H or similar name)
+        question_col = None
+        for col in df.columns:
+            if 'pregunta' in col.lower() or col == 'H':
+                question_col = col
+                break
+        
+        if question_col is None:
+            question_col = df.columns[7] if len(df.columns) > 7 else df.columns[0]
+        
+        # Process petitions
+        file_hash = compute_hash(content.decode('latin-1', errors='ignore'))
+        existing_state = await get_state()
+        
+        # Clear previous petitions if new file
+        if existing_state.input_file_hash != file_hash:
+            await db.petitions.delete_many({})
+        
+        petitions = []
+        unique_hashes = set()
+        
+        for _, row in df.iterrows():
+            question = str(row[question_col]).strip()
+            if not question or question == 'nan':
+                continue
+            
+            q_hash = compute_hash(question)
+            if q_hash not in unique_hashes:
+                unique_hashes.add(q_hash)
+                petition = PetitionModel(
+                    question=question,
+                    question_hash=q_hash
+                )
+                petitions.append(petition.model_dump())
+        
+        # Save to database
+        if petitions:
+            for p in petitions:
+                p['created_at'] = p['created_at'].isoformat()
+            await db.petitions.insert_many(petitions)
+        
+        # Update state
+        config = await get_config()
+        estimated_chars = sum(len(p['question']) for p in petitions)
+        estimated_tokens = estimated_chars * 1.5
+        estimated_cost = (estimated_tokens / 1_000_000) * config.cost_per_million_input * 2
+        
+        await update_state({
+            "total_petitions": len(df),
+            "unique_petitions": len(petitions),
+            "processed_petitions": 0,
+            "cached_responses": 0,
+            "current_iteration": 0,
+            "total_cost_estimated": round(estimated_cost, 4),
+            "total_cost_real": 0.0,
+            "input_file_hash": file_hash,
+            "status": "ready"
+        })
+        
+        return {
+            "message": "Archivo procesado correctamente",
+            "total_rows": len(df),
+            "unique_petitions": len(petitions),
+            "estimated_cost": round(estimated_cost, 4),
+            "file_hash": file_hash
+        }
+    except Exception as e:
+        logger.error(f"Error processing Excel: {e}")
+        raise HTTPException(status_code=500, detail=f"Error procesando archivo: {str(e)}")
+
+# --- Documents (Knowledge Base) ---
+@api_router.post("/documents")
+async def upload_document(file: UploadFile = File(...), doc_type: str = "methodology"):
+    content = await file.read()
+    text_content = content.decode('utf-8', errors='ignore')
+    
+    # Chunk the document
+    chunk_size = 1000
+    chunks = [text_content[i:i+chunk_size] for i in range(0, len(text_content), chunk_size)]
+    
+    doc = DocumentModel(
+        name=file.filename,
+        doc_type=doc_type,
+        content=text_content,
+        chunks_count=len(chunks)
+    )
+    
+    # Save to MongoDB
+    doc_dict = doc.model_dump()
+    doc_dict['created_at'] = doc_dict['created_at'].isoformat()
+    await db.documents.insert_one(doc_dict)
+    
+    # Add to ChromaDB
+    ids = [f"{doc.id}_chunk_{i}" for i in range(len(chunks))]
+    metadatas = [{"doc_id": doc.id, "doc_type": doc_type, "chunk_index": i} for i in range(len(chunks))]
+    
+    knowledge_collection.add(
+        documents=chunks,
+        ids=ids,
+        metadatas=metadatas
+    )
+    
+    return {
+        "message": "Documento agregado a la base de conocimiento",
+        "document_id": doc.id,
+        "chunks_created": len(chunks)
+    }
+
+@api_router.get("/documents")
+async def list_documents():
+    docs = await db.documents.find({}, {"_id": 0, "content": 0}).to_list(100)
+    for doc in docs:
+        if isinstance(doc.get('created_at'), str):
+            doc['created_at'] = datetime.fromisoformat(doc['created_at'])
+    return docs
+
+@api_router.delete("/documents/{doc_id}")
+async def delete_document(doc_id: str):
+    result = await db.documents.delete_one({"id": doc_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Documento no encontrado")
+    
+    # Remove from ChromaDB
+    try:
+        existing_ids = knowledge_collection.get(where={"doc_id": doc_id})
+        if existing_ids and existing_ids['ids']:
+            knowledge_collection.delete(ids=existing_ids['ids'])
+    except:
+        pass
+    
+    return {"message": "Documento eliminado"}
+
+# --- Iterations ---
+@api_router.get("/iterations")
+async def list_iterations():
+    iterations = await db.iterations.find({}, {"_id": 0}).sort("iteration_number", -1).to_list(100)
+    for it in iterations:
+        for field in ['started_at', 'completed_at', 'created_at']:
+            if isinstance(it.get(field), str):
+                it[field] = datetime.fromisoformat(it[field])
+    return iterations
+
+@api_router.post("/iterations/start")
+async def start_iteration():
+    state = await get_state()
+    config = await get_config()
+    
+    if state.status not in ['ready', 'awaiting_feedback', 'idle']:
+        if state.current_iteration >= config.max_iterations:
+            raise HTTPException(status_code=400, detail="Máximo de iteraciones alcanzado")
+    
+    new_iteration_num = state.current_iteration + 1
+    
+    # Get unprocessed petitions for sampling
+    unprocessed = await db.petitions.find(
+        {"response": None},
+        {"_id": 0}
+    ).to_list(1000)
+    
+    if not unprocessed:
+        raise HTTPException(status_code=400, detail="No hay peticiones pendientes de procesar")
+    
+    # Sample selection (cluster-based or random)
+    sample_size = min(config.sample_size_per_iteration, len(unprocessed))
+    sample_indices = np.random.choice(len(unprocessed), sample_size, replace=False)
+    sample_ids = [unprocessed[i]['id'] for i in sample_indices]
+    
+    # Create iteration record
+    iteration = IterationModel(
+        iteration_number=new_iteration_num,
+        status="in_progress",
+        total_questions=sample_size,
+        started_at=datetime.now(timezone.utc)
+    )
+    
+    it_dict = iteration.model_dump()
+    for field in ['started_at', 'completed_at', 'created_at']:
+        if it_dict.get(field):
+            it_dict[field] = it_dict[field].isoformat()
+    await db.iterations.insert_one(it_dict)
+    
+    await update_state({
+        "current_iteration": new_iteration_num,
+        "status": "processing"
+    })
+    
+    # Process samples
+    approved_examples = await get_approved_examples()
+    total_cost = 0.0
+    total_tokens_in = 0
+    total_tokens_out = 0
+    
+    for pet_id in sample_ids:
+        petition = await db.petitions.find_one({"id": pet_id}, {"_id": 0})
+        if not petition:
+            continue
+        
+        # Check cache
+        cached = await db.petitions.find_one(
+            {"question_hash": petition['question_hash'], "response": {"$ne": None}, "id": {"$ne": pet_id}},
+            {"_id": 0}
+        )
+        
+        if cached:
+            await db.petitions.update_one(
+                {"id": pet_id},
+                {"$set": {
+                    "response": cached['response'],
+                    "is_cached": True,
+                    "iteration_generated": new_iteration_num
+                }}
+            )
+            continue
+        
+        # Generate with AI
+        context = get_relevant_context(petition['question'])
+        result = await generate_response_with_gemini(
+            petition['question'],
+            context,
+            approved_examples
+        )
+        
+        # Calculate cost
+        config = await get_config()
+        cost = (result['tokens_input'] / 1_000_000) * config.cost_per_million_input
+        cost += (result['tokens_output'] / 1_000_000) * config.cost_per_million_output
+        
+        total_cost += cost
+        total_tokens_in += result['tokens_input']
+        total_tokens_out += result['tokens_output']
+        
+        # Update petition
+        await db.petitions.update_one(
+            {"id": pet_id},
+            {"$set": {
+                "response": result['response'],
+                "tokens_input": result['tokens_input'],
+                "tokens_output": result['tokens_output'],
+                "cost": round(cost, 6),
+                "iteration_generated": new_iteration_num
+            }}
+        )
+    
+    # Update iteration
+    await db.iterations.update_one(
+        {"id": iteration.id},
+        {"$set": {
+            "status": "awaiting_feedback",
+            "processed_questions": sample_size,
+            "total_cost": round(total_cost, 4),
+            "total_tokens_input": total_tokens_in,
+            "total_tokens_output": total_tokens_out,
+            "completed_at": datetime.now(timezone.utc).isoformat()
+        }}
+    )
+    
+    # Update global state
+    current_state = await get_state()
+    await update_state({
+        "status": "awaiting_feedback",
+        "total_cost_real": round(current_state.total_cost_real + total_cost, 4),
+        "processed_petitions": current_state.processed_petitions + sample_size
+    })
+    
+    return {
+        "iteration_id": iteration.id,
+        "iteration_number": new_iteration_num,
+        "questions_processed": sample_size,
+        "cost": round(total_cost, 4)
+    }
+
+@api_router.get("/iterations/{iteration_id}/petitions")
+async def get_iteration_petitions(iteration_id: str):
+    iteration = await db.iterations.find_one({"id": iteration_id}, {"_id": 0})
+    if not iteration:
+        raise HTTPException(status_code=404, detail="Iteración no encontrada")
+    
+    petitions = await db.petitions.find(
+        {"iteration_generated": iteration['iteration_number']},
+        {"_id": 0}
+    ).to_list(1000)
+    
+    for p in petitions:
+        if isinstance(p.get('created_at'), str):
+            p['created_at'] = datetime.fromisoformat(p['created_at'])
+    
+    return petitions
+
+@api_router.post("/feedback")
+async def submit_feedback(feedback: FeedbackBatch):
+    iteration = await db.iterations.find_one({"id": feedback.iteration_id}, {"_id": 0})
+    if not iteration:
+        raise HTTPException(status_code=404, detail="Iteración no encontrada")
+    
+    scores = []
+    config = await get_config()
+    
+    for fb in feedback.feedbacks:
+        scores.append(fb.score)
+        is_approved = fb.score >= config.quality_threshold
+        
+        await db.petitions.update_one(
+            {"id": fb.petition_id},
+            {"$set": {
+                "human_score": fb.score,
+                "is_approved": is_approved
+            }}
+        )
+    
+    avg_quality = sum(scores) / len(scores) if scores else 0
+    
+    # Update iteration
+    await db.iterations.update_one(
+        {"id": feedback.iteration_id},
+        {"$set": {
+            "status": "completed",
+            "avg_quality": round(avg_quality, 2)
+        }}
+    )
+    
+    # Update state
+    state = await get_state()
+    if avg_quality >= config.quality_threshold and state.current_iteration >= 2:
+        await update_state({"status": "ready_for_production"})
+    else:
+        await update_state({"status": "ready"})
+    
+    return {
+        "message": "Feedback registrado",
+        "avg_quality": round(avg_quality, 2),
+        "approved_count": sum(1 for s in scores if s >= config.quality_threshold)
+    }
+
+@api_router.post("/process-all")
+async def process_all_pending():
+    """Process all remaining petitions (production mode)"""
+    state = await get_state()
+    config = await get_config()
+    
+    pending = await db.petitions.find(
+        {"response": None},
+        {"_id": 0}
+    ).to_list(10000)
+    
+    if not pending:
+        return {"message": "No hay peticiones pendientes"}
+    
+    approved_examples = await get_approved_examples()
+    total_cost = 0.0
+    processed = 0
+    
+    for petition in pending:
+        # Check cache
+        cached = await db.petitions.find_one(
+            {"question_hash": petition['question_hash'], "response": {"$ne": None}, "id": {"$ne": petition['id']}},
+            {"_id": 0}
+        )
+        
+        if cached:
+            await db.petitions.update_one(
+                {"id": petition['id']},
+                {"$set": {
+                    "response": cached['response'],
+                    "is_cached": True,
+                    "iteration_generated": state.current_iteration
+                }}
+            )
+            processed += 1
+            continue
+        
+        # Generate with AI
+        context = get_relevant_context(petition['question'])
+        result = await generate_response_with_gemini(
+            petition['question'],
+            context,
+            approved_examples
+        )
+        
+        cost = (result['tokens_input'] / 1_000_000) * config.cost_per_million_input
+        cost += (result['tokens_output'] / 1_000_000) * config.cost_per_million_output
+        total_cost += cost
+        
+        await db.petitions.update_one(
+            {"id": petition['id']},
+            {"$set": {
+                "response": result['response'],
+                "tokens_input": result['tokens_input'],
+                "tokens_output": result['tokens_output'],
+                "cost": round(cost, 6),
+                "iteration_generated": state.current_iteration
+            }}
+        )
+        processed += 1
+    
+    await update_state({
+        "status": "completed",
+        "processed_petitions": state.processed_petitions + processed,
+        "total_cost_real": round(state.total_cost_real + total_cost, 4)
+    })
+    
+    return {
+        "message": "Procesamiento completo",
+        "processed": processed,
+        "total_cost": round(total_cost, 4)
+    }
+
+@api_router.get("/export/{iteration_number}")
+async def export_iteration(iteration_number: int):
+    """Export iteration results to Excel"""
+    petitions = await db.petitions.find(
+        {"iteration_generated": iteration_number},
+        {"_id": 0}
+    ).to_list(10000)
+    
+    if not petitions:
+        raise HTTPException(status_code=404, detail="No hay datos para exportar")
+    
+    df = pd.DataFrame(petitions)
+    output_path = DATA_OUTPUT_DIR / f"salida_iteracion_{iteration_number}.xlsx"
+    df.to_excel(output_path, index=False)
+    
+    return FileResponse(
+        path=str(output_path),
+        filename=f"salida_iteracion_{iteration_number}.xlsx",
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+
+@api_router.get("/export-all")
+async def export_all():
+    """Export all petitions to Excel"""
+    petitions = await db.petitions.find({}, {"_id": 0}).to_list(100000)
+    
+    if not petitions:
+        raise HTTPException(status_code=404, detail="No hay datos para exportar")
+    
+    df = pd.DataFrame(petitions)
+    output_path = DATA_OUTPUT_DIR / "resultados_completos.xlsx"
+    df.to_excel(output_path, index=False)
+    
+    return FileResponse(
+        path=str(output_path),
+        filename="resultados_completos.xlsx",
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+
+# --- Statistics ---
+@api_router.get("/stats", response_model=StatsResponse)
+async def get_statistics():
+    state = await get_state()
+    iterations = await db.iterations.find({}, {"_id": 0}).sort("iteration_number", 1).to_list(100)
+    
+    # Prepare iteration data for charts
+    quality_data = []
+    cost_data = []
+    
+    for it in iterations:
+        for field in ['started_at', 'completed_at', 'created_at']:
+            if isinstance(it.get(field), str):
+                it[field] = datetime.fromisoformat(it[field])
+        
+        quality_data.append({
+            "iteration": it['iteration_number'],
+            "quality": it.get('avg_quality', 0)
+        })
+        cost_data.append({
+            "iteration": it['iteration_number'],
+            "estimated": round(state.total_cost_estimated / max(state.current_iteration, 1), 4),
+            "real": it.get('total_cost', 0)
+        })
+    
+    # Get approved count
+    approved = await db.petitions.count_documents({"is_approved": True})
+    cached = await db.petitions.count_documents({"is_cached": True})
+    
+    return StatsResponse(
+        total_petitions=state.total_petitions,
+        unique_petitions=state.unique_petitions,
+        processed_petitions=state.processed_petitions,
+        cached_responses=cached,
+        current_iteration=state.current_iteration,
+        avg_quality=quality_data[-1]['quality'] if quality_data else 0,
+        total_cost_estimated=state.total_cost_estimated,
+        total_cost_real=state.total_cost_real,
+        status=state.status,
+        iterations=[dict(it) for it in iterations],
+        quality_by_iteration=quality_data,
+        cost_by_iteration=cost_data
+    )
+
+@api_router.get("/petitions")
+async def list_petitions(skip: int = 0, limit: int = 50, has_response: Optional[bool] = None):
+    query = {}
+    if has_response is True:
+        query["response"] = {"$ne": None}
+    elif has_response is False:
+        query["response"] = None
+    
+    petitions = await db.petitions.find(query, {"_id": 0}).skip(skip).limit(limit).to_list(limit)
+    total = await db.petitions.count_documents(query)
+    
+    for p in petitions:
+        if isinstance(p.get('created_at'), str):
+            p['created_at'] = datetime.fromisoformat(p['created_at'])
+    
+    return {"petitions": petitions, "total": total}
+
+# Include router
 app.include_router(api_router)
 
 app.add_middleware(
@@ -76,13 +843,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
