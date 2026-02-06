@@ -205,11 +205,11 @@ class SIRPAseoAPITester:
                 tmp_file_path = tmp_file.name
             
             try:
-                # Upload the document
+                # Upload the document - use requests without session for multipart
                 with open(tmp_file_path, 'rb') as f:
                     files = {'file': ('metodologia_test.txt', f, 'text/plain')}
                     data = {'doc_type': 'methodology'}
-                    response = self.session.post(f"{self.api_base}/documents", files=files, data=data)
+                    response = requests.post(f"{self.api_base}/documents", files=files, data=data)
                 
                 success = response.status_code == 200
                 if success:
