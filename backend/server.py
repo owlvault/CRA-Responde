@@ -193,7 +193,52 @@ async def update_state(updates: Dict[str, Any]):
         upsert=True
     )
 
-async def generate_response_with_gemini(question: str, context: str, examples: List[Dict]) -> Dict:
+def calculate_question_complexity(question: str) -> float:
+    """Calculate question complexity score (0-1)"""
+    complexity = 0.0
+    
+    # Length factor
+    if len(question) > 500:
+        complexity += 0.3
+    elif len(question) > 200:
+        complexity += 0.15
+    
+    # Legal terms indicator
+    legal_terms = ['normativa', 'ley', 'decreto', 'resolución', 'artículo', 'parágrafo', 
+                   'jurisprudencia', 'constitución', 'regulación', 'sanción']
+    term_count = sum(1 for term in legal_terms if term.lower() in question.lower())
+    complexity += min(0.3, term_count * 0.1)
+    
+    # Multiple questions indicator
+    question_marks = question.count('?')
+    if question_marks > 2:
+        complexity += 0.2
+    elif question_marks > 1:
+        complexity += 0.1
+    
+    # Technical terms
+    technical_terms = ['tarifa', 'metodología', 'costo', 'subsidio', 'estratificación',
+                       'aprovechamiento', 'disposición final', 'barrido', 'recolección']
+    tech_count = sum(1 for term in technical_terms if term.lower() in question.lower())
+    complexity += min(0.2, tech_count * 0.05)
+    
+    return min(1.0, complexity)
+
+async def select_model_for_question(question: str, cluster_quality: float = None) -> str:
+    """Select appropriate model based on question complexity and historical quality"""
+    complexity = calculate_question_complexity(question)
+    
+    # Default thresholds
+    if cluster_quality is not None and cluster_quality < 3.0:
+        # Low historical quality - use more powerful model
+        return "gemini-2.5-flash"  # Could escalate to Pro if available
+    
+    if complexity > 0.7:
+        return "gemini-2.5-flash"  # High complexity
+    
+    return "gemini-2.5-flash"  # Default - most cost effective
+
+async def generate_response_with_gemini(question: str, context: str, examples: List[Dict], use_pro: bool = False) -> Dict:
     """Generate response using Gemini via emergentintegrations"""
     try:
         from emergentintegrations.llm.chat import LlmChat, UserMessage
@@ -204,31 +249,41 @@ async def generate_response_with_gemini(question: str, context: str, examples: L
             for ex in examples[:3]:
                 examples_text += f"\nPregunta: {ex['question']}\nRespuesta: {ex['response']}\n---"
         
-        system_message = """Actúa como un experto legal y técnico en servicios públicos de aseo.
+        system_message = """Actúa como un experto legal y técnico en servicios públicos de aseo en Colombia.
 Tu base de verdad es ÚNICAMENTE el contexto proporcionado sobre la Nueva Metodología Tarifaria.
 El tono debe ser formal, jurídico y empático, cumpliendo los lineamientos del Régimen Jurídico del Derecho de Petición.
 
+ESTRUCTURA DE RESPUESTA:
+1. SALUDO: Inicia con un saludo formal y agradecimiento por la petición.
+2. RESPUESTA: Desarrolla la respuesta citando las fuentes del contexto.
+3. FUNDAMENTO: Indica el marco normativo aplicable.
+4. CIERRE: Concluye de manera cortés indicando que queda atento a cualquier aclaración.
+
 REGLAS IMPORTANTES:
 1. Solo usa información del contexto proporcionado.
-2. Si la información no está en el contexto, responde: "La información para responder esta petición no se encuentra en el marco de la Nueva Metodología Tarifaria provista."
-3. Usa un lenguaje técnico pero accesible.
-4. Cita las referencias normativas cuando sea pertinente.
-5. Estructura tu respuesta con claridad."""
+2. Si la información no está en el contexto, indica: "Respecto a su consulta, la información específica solicitada no se encuentra contemplada en el marco de la Nueva Metodología Tarifaria de Aseo. Le sugerimos dirigir su petición a [entidad competente]."
+3. Usa un lenguaje técnico pero accesible al ciudadano.
+4. Cita las referencias normativas cuando sea pertinente (Resolución CRA, Decreto, etc.).
+5. Estructura tu respuesta con párrafos claros.
+6. Evita tecnicismos innecesarios.
+7. Sé empático con la situación del peticionario."""
 
+        model_name = "gemini-2.5-flash"
+        
         chat = LlmChat(
             api_key=EMERGENT_LLM_KEY,
             session_id=f"sirp-{uuid.uuid4()}",
             system_message=system_message
-        ).with_model("gemini", "gemini-2.5-flash")
+        ).with_model("gemini", model_name)
         
-        prompt = f"""### CONTEXTO DOCUMENTAL:
+        prompt = f"""### CONTEXTO DOCUMENTAL (BASE DE CONOCIMIENTO):
 {context}
 {examples_text}
 
-### PETICIÓN CIUDADANA:
+### PETICIÓN CIUDADANA A RESPONDER:
 {question}
 
-### RESPUESTA:"""
+### RESPUESTA FORMAL:"""
         
         user_message = UserMessage(text=prompt)
         response = await chat.send_message(user_message)
@@ -237,17 +292,24 @@ REGLAS IMPORTANTES:
         tokens_input = len(prompt) // 4
         tokens_output = len(response) // 4
         
+        # Calculate complexity for metrics
+        complexity = calculate_question_complexity(question)
+        
         return {
             "response": response,
             "tokens_input": tokens_input,
-            "tokens_output": tokens_output
+            "tokens_output": tokens_output,
+            "model_used": model_name,
+            "complexity_score": complexity
         }
     except Exception as e:
         logger.error(f"Error generating response: {e}")
         return {
             "response": f"Error al generar respuesta: {str(e)}",
             "tokens_input": 0,
-            "tokens_output": 0
+            "tokens_output": 0,
+            "model_used": "error",
+            "complexity_score": 0
         }
 
 def get_relevant_context(question: str, n_results: int = 5) -> str:
