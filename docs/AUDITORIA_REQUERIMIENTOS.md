@@ -1,8 +1,8 @@
 # AUDITORÍA DE REQUERIMIENTOS - SIRP-Aseo
 ## Comparativa: Requerimientos Originales vs Implementación Actual
 
-**Fecha de Auditoría:** 2026-02-06
-**Versión Actual:** 2.0
+**Fecha de Auditoría:** 2026-02-06 (Actualizada)
+**Versión Actual:** 2.1
 **Auditor:** Sistema de Validación
 
 ---
@@ -11,15 +11,38 @@
 
 | Categoría | Total Reqs | ✅ Cumplido | ⚠️ Parcial | ❌ Pendiente |
 |-----------|------------|-------------|------------|--------------|
-| Ingesta de Datos | 4 | 3 | 1 | 0 |
-| Algoritmo IA/RAG | 6 | 5 | 1 | 0 |
-| Flujo de Trabajo | 12 | 9 | 2 | 1 |
-| Optimización Costos | 4 | 3 | 1 | 0 |
+| Ingesta de Datos | 4 | 4 | 0 | 0 |
+| Algoritmo IA/RAG | 6 | 6 | 0 | 0 |
+| Flujo de Trabajo | 12 | 11 | 1 | 0 |
+| Optimización Costos | 4 | 4 | 0 | 0 |
 | Persistencia/Estado | 3 | 3 | 0 | 0 |
-| Dashboard/UI | 8 | 7 | 1 | 0 |
-| **TOTAL** | **37** | **30 (81%)** | **6 (16%)** | **1 (3%)** |
+| Dashboard/UI | 8 | 8 | 0 | 0 |
+| **TOTAL** | **37** | **36 (97%)** | **1 (3%)** | **0 (0%)** |
 
-**Calificación Global: 89% de cumplimiento**
+**Calificación Global: 97% de cumplimiento**
+
+---
+
+## GAPS CERRADOS EN ESTA ACTUALIZACIÓN
+
+### ✅ Gap 1: Archivo de causas de no procesamiento - CERRADO
+- **Endpoint**: `GET /api/generate-failure-report`
+- **Archivo generado**: `reporte_fallas_YYYYMMDD_HHMMSS.txt`
+- **Contenido**: Diagnóstico, preguntas problemáticas, recomendaciones
+
+### ✅ Gap 2: Puntuación de calidad automática (ai_score) - CERRADO
+- **Endpoint**: `POST /api/evaluate-response?petition_id=X`
+- **Endpoint batch**: `POST /api/evaluate-batch?iteration_id=X`
+- **Modelo Juez**: Evalúa 5 criterios y genera score automático
+
+### ✅ Gap 5: Archivo de datos técnicos - CERRADO
+- **Endpoint**: `GET /api/generate-technical-log`
+- **Archivo generado**: `log_tecnico_YYYYMMDD_HHMMSS.txt`
+- **Contenido**: Configuración, estado, métricas de consumo, detalle por iteración
+
+### ⚠️ Gap 3: Clustering avanzado para muestreo - PENDIENTE
+- **Estado**: Muestreo aleatorio implementado
+- **Mejora futura**: HDBSCAN/K-Means por embeddings
 
 ---
 
