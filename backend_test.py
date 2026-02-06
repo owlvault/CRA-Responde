@@ -556,6 +556,11 @@ class SIRPAseoAPITester:
         print("\n📁 File Upload Tests:")
         upload_success, upload_data = self.test_upload_excel()
         
+        # Enhanced Excel upload tests (NEW FEATURES)
+        print("\n📁 Enhanced Excel Upload Tests:")
+        self.test_enhanced_excel_upload()
+        self.test_empty_excel_validation()
+        
         # Document management tests
         print("\n📚 Document Management Tests:")
         self.test_get_documents()
@@ -567,10 +572,24 @@ class SIRPAseoAPITester:
         if upload_success:  # Only try to start iteration if we have petitions
             self.test_start_iteration()
         
+        # Clustering tests (NEW FEATURES)
+        print("\n🧠 Clustering and AI Tests:")
+        self.test_clustering_in_iterations()
+        
         # Statistics and results tests
         print("\n📊 Statistics and Results Tests:")
         self.test_get_stats()
         self.test_get_petitions()
+        
+        # Report generation tests (NEW FEATURES)
+        print("\n📄 Report Generation Tests:")
+        self.test_generate_failure_report()
+        self.test_generate_technical_log()
+        
+        # AI evaluation tests (NEW FEATURES)
+        print("\n🤖 AI Evaluation Tests:")
+        self.test_evaluate_response()
+        self.test_evaluate_batch()
         
         # Print summary
         print("\n" + "=" * 60)
