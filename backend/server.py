@@ -219,6 +219,79 @@ class StatsResponse(BaseModel):
 def compute_hash(text: str) -> str:
     return hashlib.md5(text.strip().lower().encode()).hexdigest()
 
+# ============== AUTHENTICATION FUNCTIONS ==============
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    return pwd_context.verify(plain_password, hashed_password)
+
+def get_password_hash(password: str) -> str:
+    return pwd_context.hash(password)
+
+def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
+    to_encode = data.copy()
+    expire = datetime.now(timezone.utc) + (expires_delta or timedelta(hours=ACCESS_TOKEN_EXPIRE_HOURS))
+    to_encode.update({"exp": expire})
+    return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+
+async def get_user_by_email(email: str) -> Optional[Dict]:
+    return await db.users.find_one({"email": email.lower()}, {"_id": 0})
+
+async def get_user_by_id(user_id: str) -> Optional[Dict]:
+    return await db.users.find_one({"id": user_id}, {"_id": 0})
+
+async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)) -> Dict:
+    """Extract and validate user from JWT token"""
+    token = credentials.credentials
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        user_id: str = payload.get("sub")
+        if user_id is None:
+            raise HTTPException(status_code=401, detail="Token inválido")
+    except JWTError:
+        raise HTTPException(status_code=401, detail="Token inválido o expirado")
+    
+    user = await get_user_by_id(user_id)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Usuario no encontrado")
+    if not user.get("is_active", True):
+        raise HTTPException(status_code=401, detail="Usuario desactivado")
+    return user
+
+async def get_current_admin(current_user: Dict = Depends(get_current_user)) -> Dict:
+    """Require admin role"""
+    if current_user.get("role") != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Acceso denegado. Se requiere rol de administrador.")
+    return current_user
+
+async def get_optional_user(authorization: Optional[str] = Header(None)) -> Optional[Dict]:
+    """Get user if token provided, None otherwise (for public endpoints)"""
+    if not authorization or not authorization.startswith("Bearer "):
+        return None
+    token = authorization.replace("Bearer ", "")
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        user_id = payload.get("sub")
+        if user_id:
+            return await get_user_by_id(user_id)
+    except:
+        pass
+    return None
+
+async def create_default_admin():
+    """Create default admin user if no users exist"""
+    count = await db.users.count_documents({})
+    if count == 0:
+        admin = UserModel(
+            email="admin@sirp-aseo.com",
+            name="Administrador",
+            role=UserRole.ADMIN,
+            hashed_password=get_password_hash("admin123")
+        )
+        doc = admin.model_dump()
+        doc['created_at'] = doc['created_at'].isoformat()
+        await db.users.insert_one(doc)
+        logger.info("Default admin user created: admin@sirp-aseo.com / admin123")
+
 async def get_config() -> ConfigModel:
     doc = await db.config.find_one({"id": "main_config"}, {"_id": 0})
     if doc:
