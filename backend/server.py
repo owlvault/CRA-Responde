@@ -574,10 +574,309 @@ async def get_approved_examples() -> List[Dict]:
 
 @api_router.get("/")
 async def root():
-    return {"message": "SIRP-Aseo API v1.0", "status": "operational"}
+    return {"message": "SIRP-Aseo API v2.0", "status": "operational", "auth": "enabled"}
 
 @api_router.get("/health")
 async def health_check():
+    return {"status": "healthy", "timestamp": datetime.now(timezone.utc).isoformat()}
+
+# ============== AUTHENTICATION ENDPOINTS ==============
+
+@api_router.post("/auth/register", response_model=UserResponse)
+async def register_user(user_data: UserCreate, current_admin: Dict = Depends(get_current_admin)):
+    """Register a new user (admin only)"""
+    # Check if email exists
+    existing = await get_user_by_email(user_data.email)
+    if existing:
+        raise HTTPException(status_code=400, detail="El email ya está registrado")
+    
+    # Validate role
+    if user_data.role not in [UserRole.ADMIN, UserRole.VALIDATOR]:
+        raise HTTPException(status_code=400, detail="Rol inválido")
+    
+    user = UserModel(
+        email=user_data.email.lower(),
+        name=user_data.name,
+        role=user_data.role,
+        hashed_password=get_password_hash(user_data.password)
+    )
+    
+    doc = user.model_dump()
+    doc['created_at'] = doc['created_at'].isoformat()
+    await db.users.insert_one(doc)
+    
+    return UserResponse(
+        id=user.id,
+        email=user.email,
+        name=user.name,
+        role=user.role,
+        is_active=user.is_active,
+        assigned_petitions_count=0,
+        created_at=user.created_at
+    )
+
+@api_router.post("/auth/login", response_model=TokenResponse)
+async def login(credentials: UserLogin):
+    """Login and get access token"""
+    # Create default admin if no users exist
+    await create_default_admin()
+    
+    user = await get_user_by_email(credentials.email)
+    if not user or not verify_password(credentials.password, user['hashed_password']):
+        raise HTTPException(status_code=401, detail="Email o contraseña incorrectos")
+    
+    if not user.get('is_active', True):
+        raise HTTPException(status_code=401, detail="Usuario desactivado")
+    
+    access_token = create_access_token(data={"sub": user['id'], "role": user['role']})
+    
+    return TokenResponse(
+        access_token=access_token,
+        user=UserResponse(
+            id=user['id'],
+            email=user['email'],
+            name=user['name'],
+            role=user['role'],
+            is_active=user.get('is_active', True),
+            assigned_petitions_count=len(user.get('assigned_petitions', [])),
+            created_at=datetime.fromisoformat(user['created_at']) if isinstance(user['created_at'], str) else user['created_at']
+        )
+    )
+
+@api_router.get("/auth/me", response_model=UserResponse)
+async def get_current_user_info(current_user: Dict = Depends(get_current_user)):
+    """Get current user information"""
+    return UserResponse(
+        id=current_user['id'],
+        email=current_user['email'],
+        name=current_user['name'],
+        role=current_user['role'],
+        is_active=current_user.get('is_active', True),
+        assigned_petitions_count=len(current_user.get('assigned_petitions', [])),
+        created_at=datetime.fromisoformat(current_user['created_at']) if isinstance(current_user['created_at'], str) else current_user['created_at']
+    )
+
+# ============== USER MANAGEMENT ENDPOINTS (Admin only) ==============
+
+@api_router.get("/users", response_model=List[UserResponse])
+async def list_users(current_admin: Dict = Depends(get_current_admin)):
+    """List all users (admin only)"""
+    users = await db.users.find({}, {"_id": 0, "hashed_password": 0}).to_list(100)
+    result = []
+    for u in users:
+        result.append(UserResponse(
+            id=u['id'],
+            email=u['email'],
+            name=u['name'],
+            role=u['role'],
+            is_active=u.get('is_active', True),
+            assigned_petitions_count=len(u.get('assigned_petitions', [])),
+            created_at=datetime.fromisoformat(u['created_at']) if isinstance(u['created_at'], str) else u['created_at']
+        ))
+    return result
+
+@api_router.put("/users/{user_id}/toggle-active")
+async def toggle_user_active(user_id: str, current_admin: Dict = Depends(get_current_admin)):
+    """Toggle user active status (admin only)"""
+    user = await get_user_by_id(user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    
+    # Prevent admin from deactivating themselves
+    if user_id == current_admin['id']:
+        raise HTTPException(status_code=400, detail="No puede desactivarse a sí mismo")
+    
+    new_status = not user.get('is_active', True)
+    await db.users.update_one({"id": user_id}, {"$set": {"is_active": new_status}})
+    
+    return {"message": f"Usuario {'activado' if new_status else 'desactivado'}", "is_active": new_status}
+
+@api_router.delete("/users/{user_id}")
+async def delete_user(user_id: str, current_admin: Dict = Depends(get_current_admin)):
+    """Delete a user (admin only)"""
+    user = await get_user_by_id(user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    
+    if user_id == current_admin['id']:
+        raise HTTPException(status_code=400, detail="No puede eliminarse a sí mismo")
+    
+    # Unassign petitions from this user
+    await db.petitions.update_many(
+        {"assigned_to": user_id},
+        {"$set": {"assigned_to": None}}
+    )
+    
+    await db.users.delete_one({"id": user_id})
+    return {"message": "Usuario eliminado"}
+
+@api_router.post("/users/{user_id}/assign-petitions")
+async def assign_petitions_to_user(user_id: str, petition_ids: List[str], current_admin: Dict = Depends(get_current_admin)):
+    """Assign petitions to a validator (admin only)"""
+    user = await get_user_by_id(user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    
+    if user['role'] != UserRole.VALIDATOR:
+        raise HTTPException(status_code=400, detail="Solo se pueden asignar peticiones a validadores")
+    
+    # Update petitions
+    for pid in petition_ids:
+        await db.petitions.update_one(
+            {"id": pid},
+            {"$set": {"assigned_to": user_id}}
+        )
+    
+    # Update user's assigned list
+    current_assigned = user.get('assigned_petitions', [])
+    new_assigned = list(set(current_assigned + petition_ids))
+    await db.users.update_one({"id": user_id}, {"$set": {"assigned_petitions": new_assigned}})
+    
+    return {"message": f"{len(petition_ids)} peticiones asignadas", "total_assigned": len(new_assigned)}
+
+@api_router.post("/users/auto-assign-iteration/{iteration_number}")
+async def auto_assign_iteration_petitions(iteration_number: int, current_admin: Dict = Depends(get_current_admin)):
+    """Auto-distribute iteration petitions among validators (admin only)"""
+    # Get all validators
+    validators = await db.users.find({"role": UserRole.VALIDATOR, "is_active": True}, {"_id": 0}).to_list(100)
+    if not validators:
+        raise HTTPException(status_code=400, detail="No hay validadores activos")
+    
+    # Get petitions from iteration
+    petitions = await db.petitions.find(
+        {"iteration_generated": iteration_number, "response": {"$ne": None}, "assigned_to": None},
+        {"_id": 0, "id": 1}
+    ).to_list(1000)
+    
+    if not petitions:
+        raise HTTPException(status_code=400, detail="No hay peticiones sin asignar en esta iteración")
+    
+    # Distribute evenly
+    petition_ids = [p['id'] for p in petitions]
+    assignments = {v['id']: [] for v in validators}
+    
+    for i, pid in enumerate(petition_ids):
+        validator_id = validators[i % len(validators)]['id']
+        assignments[validator_id].append(pid)
+    
+    # Apply assignments
+    for validator_id, pids in assignments.items():
+        if pids:
+            for pid in pids:
+                await db.petitions.update_one({"id": pid}, {"$set": {"assigned_to": validator_id}})
+            
+            # Update validator's list
+            validator = await get_user_by_id(validator_id)
+            current = validator.get('assigned_petitions', [])
+            await db.users.update_one(
+                {"id": validator_id},
+                {"$set": {"assigned_petitions": list(set(current + pids))}}
+            )
+    
+    return {
+        "message": f"{len(petition_ids)} peticiones distribuidas entre {len(validators)} validadores",
+        "distribution": {v['name']: len(assignments[v['id']]) for v in validators}
+    }
+
+# ============== VALIDATOR ENDPOINTS ==============
+
+@api_router.get("/validator/my-petitions")
+async def get_my_assigned_petitions(current_user: Dict = Depends(get_current_user)):
+    """Get petitions assigned to current validator"""
+    if current_user['role'] == UserRole.ADMIN:
+        # Admins see all petitions awaiting feedback
+        petitions = await db.petitions.find(
+            {"response": {"$ne": None}},
+            {"_id": 0}
+        ).to_list(1000)
+    else:
+        # Validators only see their assigned petitions
+        petitions = await db.petitions.find(
+            {"assigned_to": current_user['id']},
+            {"_id": 0}
+        ).to_list(1000)
+    
+    for p in petitions:
+        if isinstance(p.get('created_at'), str):
+            p['created_at'] = datetime.fromisoformat(p['created_at'])
+    
+    return {
+        "petitions": petitions,
+        "total": len(petitions),
+        "pending_validation": sum(1 for p in petitions if p.get('human_score') is None)
+    }
+
+@api_router.post("/validator/submit-feedback")
+async def validator_submit_feedback(feedback: FeedbackBatch, current_user: Dict = Depends(get_current_user)):
+    """Submit feedback for assigned petitions"""
+    iteration = await db.iterations.find_one({"id": feedback.iteration_id}, {"_id": 0})
+    if not iteration:
+        raise HTTPException(status_code=404, detail="Iteración no encontrada")
+    
+    scores = []
+    config = await get_config()
+    
+    for fb in feedback.feedbacks:
+        # Verify petition is assigned to this user (or user is admin)
+        petition = await db.petitions.find_one({"id": fb.petition_id}, {"_id": 0})
+        if not petition:
+            continue
+        
+        if current_user['role'] != UserRole.ADMIN and petition.get('assigned_to') != current_user['id']:
+            continue  # Skip petitions not assigned to this validator
+        
+        scores.append(fb.score)
+        is_approved = fb.score >= config.quality_threshold
+        
+        await db.petitions.update_one(
+            {"id": fb.petition_id},
+            {"$set": {
+                "human_score": fb.score,
+                "is_approved": is_approved,
+                "validated_by": current_user['id']
+            }}
+        )
+    
+    if not scores:
+        raise HTTPException(status_code=400, detail="No se encontraron peticiones válidas para calificar")
+    
+    avg_quality = sum(scores) / len(scores)
+    
+    # Check if all petitions in iteration are validated
+    total_in_iter = await db.petitions.count_documents({"iteration_generated": iteration['iteration_number']})
+    validated_in_iter = await db.petitions.count_documents({
+        "iteration_generated": iteration['iteration_number'],
+        "human_score": {"$ne": None}
+    })
+    
+    if validated_in_iter >= total_in_iter:
+        # All validated, update iteration status
+        all_scores = await db.petitions.find(
+            {"iteration_generated": iteration['iteration_number'], "human_score": {"$ne": None}},
+            {"_id": 0, "human_score": 1}
+        ).to_list(1000)
+        
+        overall_avg = sum(p['human_score'] for p in all_scores) / len(all_scores)
+        
+        await db.iterations.update_one(
+            {"id": feedback.iteration_id},
+            {"$set": {"status": "completed", "avg_quality": round(overall_avg, 2)}}
+        )
+        
+        # Update state
+        state = await get_state()
+        if overall_avg >= config.quality_threshold and state.current_iteration >= 2:
+            await update_state({"status": "ready_for_production"})
+        else:
+            await update_state({"status": "ready"})
+    
+    return {
+        "message": "Feedback registrado",
+        "validated_count": len(scores),
+        "avg_quality": round(avg_quality, 2),
+        "approved_count": sum(1 for s in scores if s >= config.quality_threshold),
+        "iteration_progress": f"{validated_in_iter}/{total_in_iter}"
+    }
     return {"status": "healthy", "timestamp": datetime.now(timezone.utc).isoformat()}
 
 # --- Configuration ---
