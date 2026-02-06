@@ -926,6 +926,70 @@ async def list_petitions(skip: int = 0, limit: int = 50, has_response: Optional[
     
     return {"petitions": petitions, "total": total}
 
+@api_router.get("/metrics/quality")
+async def get_quality_metrics():
+    """Get detailed quality metrics for analysis"""
+    # Score distribution
+    score_ranges = [
+        {"range": "Excelente (4.5-5.0)", "min": 4.5, "max": 5.0},
+        {"range": "Muy Bueno (4.0-4.4)", "min": 4.0, "max": 4.4},
+        {"range": "Aceptable (3.0-3.9)", "min": 3.0, "max": 3.9},
+        {"range": "Deficiente (2.0-2.9)", "min": 2.0, "max": 2.9},
+        {"range": "Inaceptable (0-1.9)", "min": 0, "max": 1.9},
+    ]
+    
+    distribution = []
+    for sr in score_ranges:
+        count = await db.petitions.count_documents({
+            "human_score": {"$gte": sr["min"], "$lte": sr["max"]}
+        })
+        distribution.append({"range": sr["range"], "count": count})
+    
+    # Approval rate by iteration
+    iterations = await db.iterations.find({}, {"_id": 0}).sort("iteration_number", 1).to_list(100)
+    approval_rates = []
+    
+    for it in iterations:
+        total_in_iter = await db.petitions.count_documents({"iteration_generated": it["iteration_number"]})
+        approved_in_iter = await db.petitions.count_documents({
+            "iteration_generated": it["iteration_number"],
+            "is_approved": True
+        })
+        rate = (approved_in_iter / total_in_iter * 100) if total_in_iter > 0 else 0
+        approval_rates.append({
+            "iteration": it["iteration_number"],
+            "total": total_in_iter,
+            "approved": approved_in_iter,
+            "rate": round(rate, 1)
+        })
+    
+    # Cost efficiency
+    total_cost = await db.petitions.aggregate([
+        {"$group": {"_id": None, "total": {"$sum": "$cost"}}}
+    ]).to_list(1)
+    total_approved = await db.petitions.count_documents({"is_approved": True})
+    cost_per_approved = (total_cost[0]["total"] / total_approved) if total_approved > 0 and total_cost else 0
+    
+    # Cache efficiency
+    total_processed = await db.petitions.count_documents({"response": {"$ne": None}})
+    cached_count = await db.petitions.count_documents({"is_cached": True})
+    cache_rate = (cached_count / total_processed * 100) if total_processed > 0 else 0
+    
+    return {
+        "score_distribution": distribution,
+        "approval_rates_by_iteration": approval_rates,
+        "cost_efficiency": {
+            "total_cost": round(total_cost[0]["total"], 4) if total_cost else 0,
+            "total_approved": total_approved,
+            "cost_per_approved_response": round(cost_per_approved, 6)
+        },
+        "cache_efficiency": {
+            "total_processed": total_processed,
+            "cached_responses": cached_count,
+            "cache_hit_rate": round(cache_rate, 1)
+        }
+    }
+
 # Include router
 app.include_router(api_router)
 
