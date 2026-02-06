@@ -40,6 +40,16 @@ export const uploadDocument = (file, docType) => {
     headers: { 'Content-Type': 'multipart/form-data' },
   });
 };
+export const uploadMultipleDocuments = (files, docType) => {
+  const formData = new FormData();
+  files.forEach((file) => {
+    formData.append('files', file);
+  });
+  formData.append('doc_type', docType);
+  return api.post('/documents/batch', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+};
 export const deleteDocument = (docId) => api.delete(`/documents/${docId}`);
 
 // Iterations
