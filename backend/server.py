@@ -990,6 +990,297 @@ async def get_quality_metrics():
         }
     }
 
+@api_router.post("/evaluate-response")
+async def evaluate_response_with_ai(petition_id: str):
+    """Evaluate a response using AI Judge model (ai_score)"""
+    petition = await db.petitions.find_one({"id": petition_id}, {"_id": 0})
+    if not petition:
+        raise HTTPException(status_code=404, detail="Petición no encontrada")
+    
+    if not petition.get("response"):
+        raise HTTPException(status_code=400, detail="La petición no tiene respuesta generada")
+    
+    try:
+        from emergentintegrations.llm.chat import LlmChat, UserMessage
+        
+        judge_prompt = """Eres un evaluador experto de respuestas a peticiones ciudadanas sobre servicios de aseo.
+Evalúa la siguiente respuesta según estos criterios:
+
+1. PRECISIÓN (0-5): ¿La información es correcta y relevante?
+2. COMPLETITUD (0-5): ¿Responde todos los aspectos de la pregunta?
+3. CLARIDAD (0-5): ¿Es comprensible para un ciudadano promedio?
+4. TONO JURÍDICO (0-5): ¿Cumple formalidad del derecho de petición?
+5. CITACIÓN (0-5): ¿Referencia normas cuando corresponde?
+
+Responde SOLO con un JSON en este formato exacto:
+{"precision": X, "completitud": X, "claridad": X, "tono": X, "citacion": X, "score_final": X.X, "observaciones": "..."}
+"""
+        
+        chat = LlmChat(
+            api_key=EMERGENT_LLM_KEY,
+            session_id=f"judge-{uuid.uuid4()}",
+            system_message=judge_prompt
+        ).with_model("gemini", "gemini-2.5-flash")
+        
+        eval_request = f"""PREGUNTA DEL CIUDADANO:
+{petition['question']}
+
+RESPUESTA A EVALUAR:
+{petition['response']}
+
+Evalúa la respuesta:"""
+        
+        user_message = UserMessage(text=eval_request)
+        response = await chat.send_message(user_message)
+        
+        # Parse JSON response
+        import re
+        json_match = re.search(r'\{[^}]+\}', response)
+        if json_match:
+            eval_result = json.loads(json_match.group())
+            ai_score = eval_result.get("score_final", 3.0)
+            
+            # Update petition with ai_score
+            await db.petitions.update_one(
+                {"id": petition_id},
+                {"$set": {"ai_score": ai_score, "ai_evaluation": eval_result}}
+            )
+            
+            return {
+                "petition_id": petition_id,
+                "ai_score": ai_score,
+                "evaluation": eval_result
+            }
+        else:
+            return {"error": "No se pudo parsear la evaluación", "raw": response}
+            
+    except Exception as e:
+        logger.error(f"Error evaluating response: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.post("/evaluate-batch")
+async def evaluate_batch_with_ai(iteration_id: str):
+    """Evaluate all responses in an iteration using AI Judge"""
+    iteration = await db.iterations.find_one({"id": iteration_id}, {"_id": 0})
+    if not iteration:
+        raise HTTPException(status_code=404, detail="Iteración no encontrada")
+    
+    petitions = await db.petitions.find(
+        {"iteration_generated": iteration["iteration_number"], "response": {"$ne": None}},
+        {"_id": 0}
+    ).to_list(1000)
+    
+    evaluated = 0
+    total_ai_score = 0
+    
+    for petition in petitions:
+        try:
+            result = await evaluate_response_with_ai(petition["id"])
+            if "ai_score" in result:
+                evaluated += 1
+                total_ai_score += result["ai_score"]
+        except:
+            continue
+    
+    avg_ai_score = total_ai_score / evaluated if evaluated > 0 else 0
+    
+    return {
+        "iteration_id": iteration_id,
+        "evaluated_count": evaluated,
+        "avg_ai_score": round(avg_ai_score, 2)
+    }
+
+@api_router.get("/generate-failure-report")
+async def generate_failure_report():
+    """Generate a failure report when training doesn't reach quality threshold"""
+    state = await get_state()
+    config = await get_config()
+    iterations = await db.iterations.find({}, {"_id": 0}).sort("iteration_number", -1).to_list(10)
+    
+    # Analyze quality trends
+    quality_scores = [it.get("avg_quality", 0) for it in iterations]
+    avg_quality = sum(quality_scores) / len(quality_scores) if quality_scores else 0
+    
+    # Get low-scoring petitions
+    low_score_petitions = await db.petitions.find(
+        {"human_score": {"$lt": 3}, "human_score": {"$ne": None}},
+        {"_id": 0, "question": 1, "human_score": 1, "response": 1}
+    ).limit(10).to_list(10)
+    
+    # Generate report content
+    report_lines = [
+        "=" * 60,
+        "REPORTE DE ANÁLISIS DE FALLAS - SIRP-Aseo",
+        "=" * 60,
+        f"Fecha: {datetime.now(timezone.utc).isoformat()}",
+        f"Iteraciones completadas: {state.current_iteration}",
+        f"Calidad promedio alcanzada: {avg_quality:.2f}/5.0",
+        f"Umbral requerido: {config.quality_threshold}/5.0",
+        "",
+        "-" * 60,
+        "DIAGNÓSTICO:",
+        "-" * 60,
+    ]
+    
+    # Diagnose issues
+    if avg_quality < 2.0:
+        report_lines.append("⚠️ CRÍTICO: Calidad muy baja detectada")
+        report_lines.append("   Causa probable: Base de conocimiento insuficiente o inadecuada")
+        report_lines.append("   Recomendación: Revisar y ampliar documentos en la base de conocimiento")
+    elif avg_quality < 3.0:
+        report_lines.append("⚠️ ALERTA: Calidad por debajo del umbral aceptable")
+        report_lines.append("   Causa probable: Preguntas fuera del alcance de la documentación")
+        report_lines.append("   Recomendación: Identificar preguntas problemáticas y agregar documentación")
+    elif avg_quality < config.quality_threshold:
+        report_lines.append("ℹ️ INFO: Calidad cercana al umbral pero insuficiente")
+        report_lines.append("   Causa probable: Necesita más iteraciones de afinamiento")
+        report_lines.append("   Recomendación: Continuar con ciclos adicionales de validación")
+    
+    report_lines.extend([
+        "",
+        "-" * 60,
+        "PREGUNTAS CON MENOR CALIFICACIÓN:",
+        "-" * 60,
+    ])
+    
+    for i, pet in enumerate(low_score_petitions, 1):
+        report_lines.append(f"{i}. Score: {pet.get('human_score', 'N/A')}")
+        report_lines.append(f"   Pregunta: {pet['question'][:100]}...")
+        report_lines.append("")
+    
+    report_lines.extend([
+        "-" * 60,
+        "RECOMENDACIONES PARA NUEVO CICLO:",
+        "-" * 60,
+        "1. Revisar los documentos de la base de conocimiento",
+        "2. Agregar documentación para preguntas no cubiertas",
+        "3. Ajustar el umbral de similitud para caché",
+        "4. Considerar aumentar el tamaño de muestra por iteración",
+        "5. Revisar y corregir ejemplos de entrenamiento aprobados",
+        "",
+        "=" * 60,
+        "FIN DEL REPORTE",
+        "=" * 60,
+    ])
+    
+    report_content = "\n".join(report_lines)
+    
+    # Save to file
+    report_filename = f"reporte_fallas_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt"
+    report_path = DATA_OUTPUT_DIR / report_filename
+    
+    async with aiofiles.open(report_path, 'w', encoding='utf-8') as f:
+        await f.write(report_content)
+    
+    return {
+        "message": "Reporte generado exitosamente",
+        "filename": report_filename,
+        "path": str(report_path),
+        "summary": {
+            "iterations_completed": state.current_iteration,
+            "avg_quality": round(avg_quality, 2),
+            "threshold": config.quality_threshold,
+            "status": "below_threshold" if avg_quality < config.quality_threshold else "acceptable"
+        }
+    }
+
+@api_router.get("/generate-technical-log")
+async def generate_technical_log():
+    """Generate a technical execution log file"""
+    state = await get_state()
+    config = await get_config()
+    iterations = await db.iterations.find({}, {"_id": 0}).to_list(100)
+    metrics = await get_quality_metrics()
+    
+    # Calculate totals
+    total_tokens_in = sum(it.get("total_tokens_input", 0) for it in iterations)
+    total_tokens_out = sum(it.get("total_tokens_output", 0) for it in iterations)
+    total_cost = sum(it.get("total_cost", 0) for it in iterations)
+    
+    log_lines = [
+        "=" * 70,
+        "LOG TÉCNICO DE EJECUCIÓN - SIRP-Aseo",
+        "=" * 70,
+        f"Generado: {datetime.now(timezone.utc).isoformat()}",
+        "",
+        "-" * 70,
+        "CONFIGURACIÓN DEL SISTEMA",
+        "-" * 70,
+        f"Modelo IA: Gemini 2.5 Flash",
+        f"Costo por 1M tokens (input): ${config.cost_per_million_input}",
+        f"Costo por 1M tokens (output): ${config.cost_per_million_output}",
+        f"Umbral de similitud caché: {config.similarity_threshold}",
+        f"Umbral de calidad: {config.quality_threshold}",
+        f"Máximo iteraciones: {config.max_iterations}",
+        f"Tamaño muestra por iteración: {config.sample_size_per_iteration}",
+        "",
+        "-" * 70,
+        "ESTADO DEL PROCESO",
+        "-" * 70,
+        f"Estado actual: {state.status}",
+        f"Iteración actual: {state.current_iteration}",
+        f"Total peticiones cargadas: {state.total_petitions}",
+        f"Peticiones únicas: {state.unique_petitions}",
+        f"Peticiones procesadas: {state.processed_petitions}",
+        f"Respuestas en caché: {state.cached_responses}",
+        "",
+        "-" * 70,
+        "MÉTRICAS DE CONSUMO",
+        "-" * 70,
+        f"Costo estimado inicial: ${state.total_cost_estimated:.4f} USD",
+        f"Costo real acumulado: ${state.total_cost_real:.4f} USD",
+        f"Diferencia: ${(state.total_cost_estimated - state.total_cost_real):.4f} USD",
+        f"Total tokens input: {total_tokens_in:,}",
+        f"Total tokens output: {total_tokens_out:,}",
+        f"Eficiencia caché: {metrics['cache_efficiency']['cache_hit_rate']}%",
+        "",
+        "-" * 70,
+        "DETALLE POR ITERACIÓN",
+        "-" * 70,
+    ]
+    
+    for it in iterations:
+        log_lines.extend([
+            f"Iteración #{it['iteration_number']}:",
+            f"  - Estado: {it['status']}",
+            f"  - Preguntas procesadas: {it['processed_questions']}",
+            f"  - Calidad promedio: {it['avg_quality']:.2f}",
+            f"  - Costo: ${it['total_cost']:.4f}",
+            f"  - Tokens in/out: {it['total_tokens_input']:,} / {it['total_tokens_output']:,}",
+            ""
+        ])
+    
+    log_lines.extend([
+        "-" * 70,
+        "DISTRIBUCIÓN DE CALIDAD",
+        "-" * 70,
+    ])
+    
+    for dist in metrics['score_distribution']:
+        log_lines.append(f"  {dist['range']}: {dist['count']} respuestas")
+    
+    log_lines.extend([
+        "",
+        "=" * 70,
+        "FIN DEL LOG TÉCNICO",
+        "=" * 70,
+    ])
+    
+    log_content = "\n".join(log_lines)
+    
+    # Save to file
+    log_filename = f"log_tecnico_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt"
+    log_path = DATA_OUTPUT_DIR / log_filename
+    
+    async with aiofiles.open(log_path, 'w', encoding='utf-8') as f:
+        await f.write(log_content)
+    
+    return FileResponse(
+        path=str(log_path),
+        filename=log_filename,
+        media_type="text/plain"
+    )
+
 # Include router
 app.include_router(api_router)
 
