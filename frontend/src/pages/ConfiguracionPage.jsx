@@ -1,0 +1,284 @@
+import { useState, useEffect } from "react";
+import { getConfig, updateConfig } from "@/lib/api";
+import { toast } from "sonner";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Slider } from "@/components/ui/slider";
+import { Separator } from "@/components/ui/separator";
+import {
+  Settings,
+  DollarSign,
+  Gauge,
+  RefreshCw,
+  Save,
+  Info,
+} from "lucide-react";
+
+export const ConfiguracionPage = () => {
+  const [config, setConfig] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [formData, setFormData] = useState({
+    cost_per_million_input: 0.075,
+    cost_per_million_output: 0.30,
+    similarity_threshold: 0.85,
+    max_iterations: 5,
+    sample_size_per_iteration: 15,
+    quality_threshold: 4.0,
+  });
+
+  const fetchConfig = async () => {
+    try {
+      const response = await getConfig();
+      setConfig(response.data);
+      setFormData({
+        cost_per_million_input: response.data.cost_per_million_input,
+        cost_per_million_output: response.data.cost_per_million_output,
+        similarity_threshold: response.data.similarity_threshold,
+        max_iterations: response.data.max_iterations,
+        sample_size_per_iteration: response.data.sample_size_per_iteration,
+        quality_threshold: response.data.quality_threshold,
+      });
+    } catch (error) {
+      toast.error("Error al cargar configuración");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchConfig();
+  }, []);
+
+  const handleInputChange = (field, value) => {
+    setFormData((prev) => ({
+      ...prev,
+      [field]: value,
+    }));
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      await updateConfig(formData);
+      toast.success("Configuración guardada");
+      fetchConfig();
+    } catch (error) {
+      toast.error("Error al guardar configuración");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <RefreshCw className="h-8 w-8 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6" data-testid="configuracion-page">
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-heading font-bold text-foreground">
+            Configuración del Sistema
+          </h1>
+          <p className="text-muted-foreground mt-1">
+            Ajuste los parámetros de costos, calidad y procesamiento
+          </p>
+        </div>
+        <Button onClick={handleSave} disabled={saving} data-testid="save-config-btn">
+          {saving ? (
+            <>
+              <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
+              Guardando...
+            </>
+          ) : (
+            <>
+              <Save className="h-4 w-4 mr-2" />
+              Guardar Cambios
+            </>
+          )}
+        </Button>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Cost Configuration */}
+        <Card data-testid="cost-config-card">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <DollarSign className="h-5 w-5" />
+              Configuración de Costos
+            </CardTitle>
+            <CardDescription>
+              Defina los costos por millón de tokens para el cálculo de estimaciones
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            <div className="space-y-2">
+              <Label htmlFor="cost-input">Costo por Millón de Tokens (Input)</Label>
+              <div className="flex items-center gap-2">
+                <span className="text-muted-foreground">$</span>
+                <Input
+                  id="cost-input"
+                  type="number"
+                  step="0.001"
+                  value={formData.cost_per_million_input}
+                  onChange={(e) => handleInputChange("cost_per_million_input", parseFloat(e.target.value))}
+                  className="font-mono"
+                  data-testid="cost-input-field"
+                />
+                <span className="text-muted-foreground">USD</span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Gemini 1.5 Flash: $0.075 | Gemini 1.5 Pro: $1.25
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="cost-output">Costo por Millón de Tokens (Output)</Label>
+              <div className="flex items-center gap-2">
+                <span className="text-muted-foreground">$</span>
+                <Input
+                  id="cost-output"
+                  type="number"
+                  step="0.001"
+                  value={formData.cost_per_million_output}
+                  onChange={(e) => handleInputChange("cost_per_million_output", parseFloat(e.target.value))}
+                  className="font-mono"
+                  data-testid="cost-output-field"
+                />
+                <span className="text-muted-foreground">USD</span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Gemini 1.5 Flash: $0.30 | Gemini 1.5 Pro: $5.00
+              </p>
+            </div>
+
+            <div className="bg-muted/50 p-4 rounded-md">
+              <div className="flex items-start gap-2">
+                <Info className="h-4 w-4 text-muted-foreground mt-0.5" />
+                <div className="text-sm text-muted-foreground">
+                  <p className="font-medium text-foreground mb-1">Modelo Actual: Gemini 2.5 Flash</p>
+                  <p>
+                    Este modelo ofrece un balance óptimo entre costo y calidad para tareas de generación de texto.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Quality Configuration */}
+        <Card data-testid="quality-config-card">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Gauge className="h-5 w-5" />
+              Parámetros de Calidad
+            </CardTitle>
+            <CardDescription>
+              Configure los umbrales para el control de calidad
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            <div className="space-y-4">
+              <Label>Umbral de Similitud para Caché: {(formData.similarity_threshold * 100).toFixed(0)}%</Label>
+              <Slider
+                value={[formData.similarity_threshold * 100]}
+                onValueChange={(value) => handleInputChange("similarity_threshold", value[0] / 100)}
+                max={100}
+                min={50}
+                step={5}
+                data-testid="similarity-slider"
+              />
+              <p className="text-xs text-muted-foreground">
+                Preguntas con similitud superior a este umbral reutilizarán respuestas existentes
+              </p>
+            </div>
+
+            <Separator />
+
+            <div className="space-y-4">
+              <Label>Umbral de Calidad para Aprobación: {formData.quality_threshold.toFixed(1)}</Label>
+              <Slider
+                value={[formData.quality_threshold]}
+                onValueChange={(value) => handleInputChange("quality_threshold", value[0])}
+                max={5}
+                min={1}
+                step={0.5}
+                data-testid="quality-slider"
+              />
+              <p className="text-xs text-muted-foreground">
+                Respuestas con calificación igual o superior se marcan como aprobadas para few-shot learning
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Processing Configuration */}
+        <Card className="lg:col-span-2" data-testid="processing-config-card">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Settings className="h-5 w-5" />
+              Parámetros de Procesamiento
+            </CardTitle>
+            <CardDescription>
+              Configure el comportamiento del ciclo iterativo
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="space-y-2">
+                <Label htmlFor="max-iterations">Máximo de Iteraciones</Label>
+                <Input
+                  id="max-iterations"
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={formData.max_iterations}
+                  onChange={(e) => handleInputChange("max_iterations", parseInt(e.target.value))}
+                  data-testid="max-iterations-field"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Número máximo de ciclos de entrenamiento iterativo (recomendado: 5)
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="sample-size">Tamaño de Muestra por Iteración</Label>
+                <Input
+                  id="sample-size"
+                  type="number"
+                  min={5}
+                  max={50}
+                  value={formData.sample_size_per_iteration}
+                  onChange={(e) => handleInputChange("sample_size_per_iteration", parseInt(e.target.value))}
+                  data-testid="sample-size-field"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Cantidad de preguntas a procesar en cada iteración de validación
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-6 bg-muted/50 p-4 rounded-md">
+              <h4 className="font-medium mb-2">Flujo de Iteraciones</h4>
+              <ol className="list-decimal list-inside space-y-1 text-sm text-muted-foreground">
+                <li>Selección inteligente de muestra representativa de preguntas</li>
+                <li>Generación de respuestas usando RAG y ejemplos aprobados anteriores</li>
+                <li>Revisión y calificación humana (0-5)</li>
+                <li>Incorporación de respuestas aprobadas al contexto de few-shot learning</li>
+                <li>Repetir hasta alcanzar calidad deseada o máximo de iteraciones</li>
+              </ol>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+};

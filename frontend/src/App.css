@@ -1,34 +1,129 @@
-.App-logo {
-    height: 40vmin;
-    pointer-events: none;
+/* SIRP-Aseo Custom Styles */
+
+/* Sidebar styles */
+.sidebar {
+    @apply fixed left-0 top-0 h-full w-64 bg-primary text-primary-foreground flex flex-col;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-    .App-logo {
-        animation: App-logo-spin infinite 20s linear;
+.sidebar-collapsed {
+    @apply w-16;
+}
+
+/* Main content area */
+.main-content {
+    @apply ml-64 min-h-screen p-6;
+}
+
+.main-content-collapsed {
+    @apply ml-16;
+}
+
+/* Bento grid layout */
+.bento-grid {
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: repeat(12, 1fr);
+}
+
+.bento-card-small {
+    grid-column: span 3;
+}
+
+.bento-card-medium {
+    grid-column: span 4;
+}
+
+.bento-card-large {
+    grid-column: span 6;
+}
+
+.bento-card-full {
+    grid-column: span 12;
+}
+
+@media (max-width: 1024px) {
+    .bento-card-small,
+    .bento-card-medium {
+        grid-column: span 6;
+    }
+    .bento-card-large {
+        grid-column: span 12;
     }
 }
 
-.App-header {
-    background-color: #0f0f10;
-    min-height: 100vh;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    font-size: calc(10px + 2vmin);
-    color: white;
+@media (max-width: 768px) {
+    .bento-grid {
+        grid-template-columns: 1fr;
+    }
+    .bento-card-small,
+    .bento-card-medium,
+    .bento-card-large,
+    .bento-card-full {
+        grid-column: span 1;
+    }
+    .main-content {
+        @apply ml-0;
+    }
 }
 
-.App-link {
-    color: #61dafb;
+/* Status indicators */
+.status-idle {
+    @apply bg-slate-100 text-slate-700;
 }
 
-@keyframes App-logo-spin {
-    from {
-        transform: rotate(0deg);
-    }
-    to {
-        transform: rotate(360deg);
-    }
+.status-processing {
+    @apply bg-amber-100 text-amber-700;
+}
+
+.status-awaiting {
+    @apply bg-blue-100 text-blue-700;
+}
+
+.status-completed {
+    @apply bg-teal-100 text-teal-700;
+}
+
+.status-error {
+    @apply bg-red-100 text-red-700;
+}
+
+/* Quality indicator colors */
+.quality-excellent {
+    @apply text-teal-600;
+}
+
+.quality-good {
+    @apply text-green-600;
+}
+
+.quality-average {
+    @apply text-amber-600;
+}
+
+.quality-poor {
+    @apply text-red-600;
+}
+
+/* File upload area */
+.upload-zone {
+    @apply border-2 border-dashed border-slate-300 rounded-md p-8 text-center cursor-pointer transition-colors;
+}
+
+.upload-zone:hover {
+    @apply border-primary bg-slate-50;
+}
+
+.upload-zone.dragging {
+    @apply border-primary bg-primary/5;
+}
+
+/* Recharts customization */
+.recharts-cartesian-grid-horizontal line,
+.recharts-cartesian-grid-vertical line {
+    stroke: hsl(var(--border));
+    stroke-opacity: 0.5;
+}
+
+.recharts-tooltip-wrapper {
+    outline: none;
 }
