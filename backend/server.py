@@ -72,7 +72,10 @@ except:
 # Emergent LLM Key
 EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY', '')
 
-app = FastAPI(title="SIRP-Aseo API", version="2.0.0")
+# ML Lite Mode - use random sampling instead of HDBSCAN clustering (for resource-constrained environments)
+ML_LITE_MODE = os.environ.get('ML_LITE_MODE', 'false').lower() == 'true'
+
+app = FastAPI(title="SIRP-Aseo API", version="3.2.0")
 api_router = APIRouter(prefix="/api")
 
 # Configure logging
