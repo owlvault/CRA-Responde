@@ -29,6 +29,7 @@ import {
   User,
   Shield,
   UserCheck,
+  BarChart3,
 } from "lucide-react";
 
 export const Layout = () => {
@@ -36,11 +37,12 @@ export const Layout = () => {
   const { user, logout, isAdmin } = useAuth();
   const navigate = useNavigate();
 
-  // Navigation items - some are admin-only
+  // Navigation items - some are admin-only, some are for everyone
   const navigation = [
     { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard, adminOnly: false },
     { name: "Ingesta de Datos", href: "/ingesta", icon: Upload, adminOnly: true },
     { name: "Iteraciones", href: "/iteraciones", icon: RefreshCw, adminOnly: false },
+    { name: "Mi Rendimiento", href: "/metricas", icon: BarChart3, adminOnly: false },
     { name: "Base de Conocimiento", href: "/conocimiento", icon: BookOpen, adminOnly: true },
     { name: "Resultados", href: "/resultados", icon: FileText, adminOnly: true },
     { name: "Configuración", href: "/configuracion", icon: Settings, adminOnly: true },
