@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
-import { getIterations, getIterationPetitions, submitFeedback, getExportUrl } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
+import { getIterations, getIterationPetitions, submitFeedback, getExportUrl, getMyPetitions, submitValidatorFeedback } from "@/lib/api";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
