@@ -89,7 +89,7 @@ export const Layout = () => {
               <div className="flex items-center gap-2">
                 <Scale className="h-6 w-6 text-primary-foreground" />
                 <span className="font-heading font-bold text-lg text-primary-foreground">
-                  SIRP-Aseo
+                  SABIA
                 </span>
               </div>
             )}
