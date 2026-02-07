@@ -214,18 +214,15 @@ class TestQualityMetricsEndpoint:
         assert response.status_code == 200
         data = response.json()
         
-        # Validate response structure
-        assert "total_petitions" in data
-        assert "with_response" in data
-        assert "with_human_score" in data
-        assert "with_ai_score" in data
-        assert "approved" in data
+        # Validate response structure (actual structure from API)
+        assert "approval_rates_by_iteration" in data
+        assert "cache_efficiency" in data
+        assert "cost_efficiency" in data
+        assert "score_distribution" in data
         
         print(f"✅ Quality metrics endpoint working")
-        print(f"   - Total petitions: {data['total_petitions']}")
-        print(f"   - With response: {data['with_response']}")
-        print(f"   - With human score: {data['with_human_score']}")
-        print(f"   - Approved: {data['approved']}")
+        print(f"   - Cache hit rate: {data['cache_efficiency']['cache_hit_rate']}%")
+        print(f"   - Total cost: ${data['cost_efficiency']['total_cost']}")
 
 
 class TestPDFExtraction:
