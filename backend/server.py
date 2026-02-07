@@ -448,13 +448,23 @@ REGLAS IMPORTANTES:
             "complexity_score": 0
         }
 
-def cluster_questions_hdbscan(questions: List[str], min_cluster_size: int = 3) -> Dict[str, Any]:
+def cluster_questions_hdbscan(questions: List[str], min_cluster_size: int = 3, use_lite_mode: bool = False) -> Dict[str, Any]:
     """
     Cluster questions using HDBSCAN for intelligent sampling.
     Returns cluster assignments and representative samples from each cluster.
+    
+    Args:
+        questions: List of questions to cluster
+        min_cluster_size: Minimum cluster size
+        use_lite_mode: If True, skip ML and use random sampling (for limited resources)
     """
     if len(questions) < min_cluster_size:
         return {"clusters": [-1] * len(questions), "n_clusters": 0, "method": "too_few_samples"}
+    
+    # Lite mode for resource-constrained environments
+    if use_lite_mode or len(questions) > 5000:
+        logger.info(f"Using lite mode for {len(questions)} questions (random sampling)")
+        return {"clusters": [-1] * len(questions), "n_clusters": 0, "method": "lite_random"}
     
     try:
         # Vectorize questions using TF-IDF
@@ -490,6 +500,9 @@ def cluster_questions_hdbscan(questions: List[str], min_cluster_size: int = 3) -
             "cluster_counts": cluster_counts,
             "method": "hdbscan"
         }
+    except MemoryError:
+        logger.warning("MemoryError in HDBSCAN - falling back to random sampling")
+        return {"clusters": [-1] * len(questions), "n_clusters": 0, "method": "memory_fallback"}
     except Exception as e:
         logger.error(f"Error in HDBSCAN clustering: {e}")
         # Fallback to simple clustering
