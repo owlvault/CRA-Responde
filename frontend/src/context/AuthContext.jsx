@@ -14,7 +14,8 @@ export const useAuth = () => {
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(() => localStorage.getItem('sirp_token'));
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(true); // Only for initial auth check
+  const [loginLoading, setLoginLoading] = useState(false); // For login action
   const [error, setError] = useState(null);
 
   // Check if user is authenticated on mount
@@ -40,7 +41,7 @@ export const AuthProvider = ({ children }) => {
 
   const login = useCallback(async (email, password) => {
     setError(null);
-    setLoading(true);
+    setLoginLoading(true);
     try {
       const response = await loginUser({ email, password });
       const { access_token, user: userData } = response.data;
@@ -48,12 +49,12 @@ export const AuthProvider = ({ children }) => {
       localStorage.setItem('sirp_token', access_token);
       setToken(access_token);
       setUser(userData);
-      setLoading(false);
+      setLoginLoading(false);
       return { success: true };
     } catch (err) {
       const errorMessage = err.response?.data?.detail || 'Error al iniciar sesión';
       setError(errorMessage);
-      setLoading(false);
+      setLoginLoading(false);
       return { success: false, error: errorMessage };
     }
   }, []);
@@ -75,6 +76,7 @@ export const AuthProvider = ({ children }) => {
         user,
         token,
         loading,
+        loginLoading,
         error,
         login,
         logout,
