@@ -85,6 +85,7 @@ function AppRoutes() {
         <Route path="/conocimiento" element={<ConocimientoPage />} />
         <Route path="/resultados" element={<ResultadosPage />} />
         <Route path="/configuracion" element={<ConfiguracionPage />} />
+        <Route path="/metricas" element={<MetricasValidadorPage />} />
         
         {/* Admin Only Routes */}
         <Route
