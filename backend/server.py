@@ -2197,6 +2197,358 @@ def calculate_percentile(value: float, all_values: List[float]) -> int:
     count_below = sum(1 for v in sorted_values if v < value)
     return int((count_below / len(sorted_values)) * 100)
 
+# ============== HUMAN VS AI COMPARISON ==============
+
+@api_router.get("/comparison/human-vs-ai")
+async def get_human_vs_ai_comparison(current_user: Dict = Depends(get_current_user)):
+    """Get comparison data between human and AI scores for scatter plot"""
+    # Get petitions with both human and AI scores
+    petitions = await db.petitions.find(
+        {"human_score": {"$ne": None}, "ai_score": {"$ne": None}},
+        {"_id": 0, "id": 1, "question": 1, "human_score": 1, "ai_score": 1, 
+         "iteration_generated": 1, "ai_evaluation": 1}
+    ).to_list(10000)
+    
+    if not petitions:
+        return {
+            "scatter_data": [],
+            "statistics": {
+                "total_compared": 0,
+                "correlation": 0,
+                "avg_discrepancy": 0,
+                "agreement_rate": 0
+            },
+            "outliers": [],
+            "by_iteration": []
+        }
+    
+    # Prepare scatter data
+    scatter_data = []
+    discrepancies = []
+    agreements = 0
+    
+    for p in petitions:
+        human = p['human_score']
+        ai = p['ai_score']
+        discrepancy = abs(human - ai)
+        discrepancies.append(discrepancy)
+        
+        # Agreement if within 1 point
+        if discrepancy <= 1:
+            agreements += 1
+        
+        scatter_data.append({
+            "id": p['id'],
+            "human_score": human,
+            "ai_score": ai,
+            "discrepancy": round(discrepancy, 2),
+            "iteration": p.get('iteration_generated', 0),
+            "question_preview": p['question'][:100] + "..." if len(p['question']) > 100 else p['question']
+        })
+    
+    # Calculate correlation (Pearson)
+    human_scores = [p['human_score'] for p in petitions]
+    ai_scores = [p['ai_score'] for p in petitions]
+    
+    n = len(human_scores)
+    if n > 1:
+        mean_h = sum(human_scores) / n
+        mean_a = sum(ai_scores) / n
+        
+        numerator = sum((h - mean_h) * (a - mean_a) for h, a in zip(human_scores, ai_scores))
+        denom_h = sum((h - mean_h) ** 2 for h in human_scores) ** 0.5
+        denom_a = sum((a - mean_a) ** 2 for a in ai_scores) ** 0.5
+        
+        correlation = numerator / (denom_h * denom_a) if denom_h * denom_a != 0 else 0
+    else:
+        correlation = 0
+    
+    # Get outliers (discrepancy > 2)
+    outliers = sorted(
+        [p for p in scatter_data if p['discrepancy'] > 2],
+        key=lambda x: x['discrepancy'],
+        reverse=True
+    )[:10]
+    
+    # Stats by iteration
+    iterations = {}
+    for p in scatter_data:
+        iter_num = p['iteration']
+        if iter_num not in iterations:
+            iterations[iter_num] = {'human': [], 'ai': [], 'discrepancies': []}
+        iterations[iter_num]['human'].append(p['human_score'])
+        iterations[iter_num]['ai'].append(p['ai_score'])
+        iterations[iter_num]['discrepancies'].append(p['discrepancy'])
+    
+    by_iteration = []
+    for iter_num, data in sorted(iterations.items()):
+        by_iteration.append({
+            "iteration": iter_num,
+            "count": len(data['human']),
+            "avg_human": round(sum(data['human']) / len(data['human']), 2),
+            "avg_ai": round(sum(data['ai']) / len(data['ai']), 2),
+            "avg_discrepancy": round(sum(data['discrepancies']) / len(data['discrepancies']), 2)
+        })
+    
+    return {
+        "scatter_data": scatter_data,
+        "statistics": {
+            "total_compared": len(petitions),
+            "correlation": round(correlation, 3),
+            "avg_discrepancy": round(sum(discrepancies) / len(discrepancies), 2),
+            "agreement_rate": round((agreements / len(petitions)) * 100, 1),
+            "avg_human_score": round(sum(human_scores) / n, 2),
+            "avg_ai_score": round(sum(ai_scores) / n, 2)
+        },
+        "outliers": outliers,
+        "by_iteration": by_iteration
+    }
+
+# ============== NOTIFICATIONS ==============
+
+class NotificationModel(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    type: str  # "assignment", "system", "feedback"
+    title: str
+    message: str
+    read: bool = False
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    data: Optional[Dict] = None
+
+@api_router.get("/notifications")
+async def get_notifications(current_user: Dict = Depends(get_current_user)):
+    """Get notifications for current user"""
+    notifications = await db.notifications.find(
+        {"user_id": current_user['id']},
+        {"_id": 0}
+    ).sort("created_at", -1).limit(50).to_list(50)
+    
+    unread_count = await db.notifications.count_documents(
+        {"user_id": current_user['id'], "read": False}
+    )
+    
+    return {
+        "notifications": notifications,
+        "unread_count": unread_count
+    }
+
+@api_router.put("/notifications/{notification_id}/read")
+async def mark_notification_read(notification_id: str, current_user: Dict = Depends(get_current_user)):
+    """Mark a notification as read"""
+    result = await db.notifications.update_one(
+        {"id": notification_id, "user_id": current_user['id']},
+        {"$set": {"read": True}}
+    )
+    
+    if result.modified_count == 0:
+        raise HTTPException(status_code=404, detail="Notificación no encontrada")
+    
+    return {"message": "Notificación marcada como leída"}
+
+@api_router.put("/notifications/read-all")
+async def mark_all_notifications_read(current_user: Dict = Depends(get_current_user)):
+    """Mark all notifications as read"""
+    result = await db.notifications.update_many(
+        {"user_id": current_user['id'], "read": False},
+        {"$set": {"read": True}}
+    )
+    
+    return {"message": f"{result.modified_count} notificaciones marcadas como leídas"}
+
+async def create_notification(user_id: str, type: str, title: str, message: str, data: Dict = None):
+    """Helper to create a notification"""
+    notification = NotificationModel(
+        user_id=user_id,
+        type=type,
+        title=title,
+        message=message,
+        data=data
+    )
+    
+    notif_dict = notification.model_dump()
+    notif_dict['created_at'] = notif_dict['created_at'].isoformat()
+    await db.notifications.insert_one(notif_dict)
+    
+    return notification
+
+async def send_email_notification(email: str, subject: str, body: str):
+    """Send email notification (placeholder - integrate with email service)"""
+    # TODO: Integrate with email service (SendGrid, etc.)
+    logger.info(f"Email notification to {email}: {subject}")
+    # For now, just log the email
+    pass
+
+# ============== EXPORT METRICS ==============
+
+@api_router.get("/export/metrics/excel")
+async def export_metrics_excel(current_user: Dict = Depends(get_current_admin)):
+    """Export metrics data to Excel file"""
+    import xlsxwriter
+    from io import BytesIO
+    
+    # Get all data
+    validators = await db.users.find({"role": UserRole.VALIDATOR}, {"_id": 0}).to_list(100)
+    iterations = await db.iterations.find({}, {"_id": 0}).sort("iteration_number", -1).to_list(100)
+    
+    # Create Excel file in memory
+    output = BytesIO()
+    workbook = xlsxwriter.Workbook(output, {'in_memory': True})
+    
+    # Formats
+    header_format = workbook.add_format({'bold': True, 'bg_color': '#4472C4', 'font_color': 'white'})
+    number_format = workbook.add_format({'num_format': '0.00'})
+    
+    # Sheet 1: Validators Metrics
+    ws_validators = workbook.add_worksheet('Validadores')
+    headers = ['Nombre', 'Email', 'Validaciones', 'Calif. Promedio', 'Tasa Aprobación', 'Productividad']
+    for col, header in enumerate(headers):
+        ws_validators.write(0, col, header, header_format)
+    
+    row = 1
+    for v in validators:
+        metrics = await calculate_validator_metrics(v['id'])
+        ws_validators.write(row, 0, v['name'])
+        ws_validators.write(row, 1, v['email'])
+        ws_validators.write(row, 2, metrics['total_validated'])
+        ws_validators.write(row, 3, metrics['avg_score_given'], number_format)
+        ws_validators.write(row, 4, metrics.get('approval_rate', 0), number_format)
+        ws_validators.write(row, 5, metrics['productivity_score'], number_format)
+        row += 1
+    
+    ws_validators.set_column('A:A', 25)
+    ws_validators.set_column('B:B', 30)
+    
+    # Sheet 2: Iterations
+    ws_iterations = workbook.add_worksheet('Iteraciones')
+    headers = ['Iteración', 'Estado', 'Peticiones', 'Calidad Promedio', 'Costo Total']
+    for col, header in enumerate(headers):
+        ws_iterations.write(0, col, header, header_format)
+    
+    row = 1
+    for it in iterations:
+        ws_iterations.write(row, 0, it.get('iteration_number', 0))
+        ws_iterations.write(row, 1, it.get('status', ''))
+        ws_iterations.write(row, 2, it.get('total_petitions', 0))
+        ws_iterations.write(row, 3, it.get('avg_quality', 0), number_format)
+        ws_iterations.write(row, 4, it.get('total_cost', 0), number_format)
+        row += 1
+    
+    # Sheet 3: Human vs AI Comparison
+    ws_comparison = workbook.add_worksheet('Comparación H vs IA')
+    
+    petitions = await db.petitions.find(
+        {"human_score": {"$ne": None}, "ai_score": {"$ne": None}},
+        {"_id": 0, "id": 1, "question": 1, "human_score": 1, "ai_score": 1, "iteration_generated": 1}
+    ).to_list(1000)
+    
+    headers = ['ID', 'Pregunta', 'Score Humano', 'Score IA', 'Discrepancia', 'Iteración']
+    for col, header in enumerate(headers):
+        ws_comparison.write(0, col, header, header_format)
+    
+    row = 1
+    for p in petitions:
+        discrepancy = abs(p['human_score'] - p['ai_score'])
+        ws_comparison.write(row, 0, p['id'][:8])
+        ws_comparison.write(row, 1, p['question'][:100])
+        ws_comparison.write(row, 2, p['human_score'], number_format)
+        ws_comparison.write(row, 3, p['ai_score'], number_format)
+        ws_comparison.write(row, 4, discrepancy, number_format)
+        ws_comparison.write(row, 5, p.get('iteration_generated', 0))
+        row += 1
+    
+    ws_comparison.set_column('B:B', 50)
+    
+    workbook.close()
+    output.seek(0)
+    
+    # Save to temp file and return
+    filename = f"metricas_sirp_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
+    filepath = f"/tmp/{filename}"
+    
+    with open(filepath, 'wb') as f:
+        f.write(output.getvalue())
+    
+    return FileResponse(
+        path=filepath,
+        filename=filename,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+
+# Update auto-assign to send notifications
+@api_router.post("/users/auto-assign-iteration/{iteration_number}")
+async def auto_assign_iteration_petitions(
+    iteration_number: int, 
+    current_admin: Dict = Depends(get_current_admin)
+):
+    """Auto-assign petitions from an iteration to active validators with notifications"""
+    # Get active validators
+    validators = await db.users.find(
+        {"role": UserRole.VALIDATOR, "is_active": True},
+        {"_id": 0}
+    ).to_list(100)
+    
+    if not validators:
+        raise HTTPException(status_code=400, detail="No hay validadores activos")
+    
+    # Get unassigned petitions from iteration
+    petitions = await db.petitions.find(
+        {"iteration_generated": iteration_number, "assigned_to": None, "response": {"$ne": None}},
+        {"_id": 0, "id": 1}
+    ).to_list(10000)
+    
+    if not petitions:
+        raise HTTPException(status_code=400, detail="No hay peticiones sin asignar en esta iteración")
+    
+    # Distribute petitions equitably
+    assignments = {v['id']: [] for v in validators}
+    validator_ids = list(assignments.keys())
+    
+    for i, petition in enumerate(petitions):
+        validator_id = validator_ids[i % len(validator_ids)]
+        assignments[validator_id].append(petition['id'])
+    
+    # Update petitions and send notifications
+    total_assigned = 0
+    for validator_id, petition_ids in assignments.items():
+        if petition_ids:
+            await db.petitions.update_many(
+                {"id": {"$in": petition_ids}},
+                {"$set": {"assigned_to": validator_id}}
+            )
+            total_assigned += len(petition_ids)
+            
+            # Get validator info for notification
+            validator = next((v for v in validators if v['id'] == validator_id), None)
+            if validator:
+                # Create in-app notification
+                await create_notification(
+                    user_id=validator_id,
+                    type="assignment",
+                    title="Nuevas peticiones asignadas",
+                    message=f"Se te han asignado {len(petition_ids)} peticiones de la iteración {iteration_number} para validar.",
+                    data={"iteration": iteration_number, "count": len(petition_ids)}
+                )
+                
+                # Send email notification
+                await send_email_notification(
+                    email=validator['email'],
+                    subject=f"SIRP-Aseo: {len(petition_ids)} nuevas peticiones asignadas",
+                    body=f"""Hola {validator['name']},
+
+Se te han asignado {len(petition_ids)} peticiones de la iteración {iteration_number} para validar.
+
+Por favor ingresa al sistema para revisar y calificar las respuestas.
+
+Saludos,
+Sistema SIRP-Aseo"""
+                )
+    
+    return {
+        "message": f"{total_assigned} peticiones asignadas a {len(validators)} validadores",
+        "assignments": {v['name']: len(assignments[v['id']]) for v in validators}
+    }
+
 # Include router
 app.include_router(api_router)
 
