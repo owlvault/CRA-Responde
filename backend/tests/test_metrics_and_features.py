@@ -226,7 +226,7 @@ class TestQualityMetricsEndpoint:
 
 
 class TestPDFExtraction:
-    """Test PDF extraction functionality"""
+    """Test PDF extraction functionality via documents endpoint"""
     
     @pytest.fixture
     def admin_token(self):
@@ -237,30 +237,30 @@ class TestPDFExtraction:
         })
         return response.json()["access_token"]
     
-    def test_knowledge_upload_endpoint_exists(self, admin_token):
-        """Test knowledge upload endpoint exists"""
+    def test_documents_upload_endpoint_exists(self, admin_token):
+        """Test documents upload endpoint exists"""
         headers = {"Authorization": f"Bearer {admin_token}"}
         
         # Test endpoint exists by sending empty request
         response = requests.post(
-            f"{BASE_URL}/api/knowledge/upload",
+            f"{BASE_URL}/api/documents",
             headers=headers
         )
         
         # Should return 422 (missing file) not 404 or 500
         assert response.status_code == 422
-        print("✅ Knowledge upload endpoint exists")
+        print("✅ Documents upload endpoint exists")
     
-    def test_knowledge_list_endpoint(self, admin_token):
-        """Test GET /api/knowledge returns list of documents"""
+    def test_documents_list_endpoint(self, admin_token):
+        """Test GET /api/documents returns list of documents"""
         headers = {"Authorization": f"Bearer {admin_token}"}
         
-        response = requests.get(f"{BASE_URL}/api/knowledge", headers=headers)
+        response = requests.get(f"{BASE_URL}/api/documents", headers=headers)
         
         assert response.status_code == 200
         data = response.json()
         assert isinstance(data, list)
-        print(f"✅ Knowledge list endpoint working - {len(data)} documents")
+        print(f"✅ Documents list endpoint working - {len(data)} documents")
 
 
 class TestValidatorCreation:
