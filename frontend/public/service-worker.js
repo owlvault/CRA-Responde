@@ -112,7 +112,7 @@ self.addEventListener('fetch', (event) => {
 });
 
 // IndexedDB helpers
-const DB_NAME = 'sirp-aseo-offline';
+const DB_NAME = 'sabia-offline';
 const DB_VERSION = 1;
 const STORE_NAME = 'api-cache';
 
