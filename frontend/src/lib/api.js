@@ -10,18 +10,59 @@ const api = axios.create({
   },
 });
 
-// Health check
-export const checkHealth = () => api.get('/health');
+// Add token to requests
+api.interceptors.request.use(
+  (config) => {
+    const token = localStorage.getItem('sirp_token');
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+    return config;
+  },
+  (error) => Promise.reject(error)
+);
 
-// Configuration
+// Handle 401 responses
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response?.status === 401) {
+      localStorage.removeItem('sirp_token');
+      window.location.href = '/login';
+    }
+    return Promise.reject(error);
+  }
+);
+
+// ============== AUTHENTICATION ==============
+export const loginUser = (credentials) => api.post('/auth/login', credentials);
+export const getCurrentUser = () => api.get('/auth/me');
+export const logoutUser = () => {
+  localStorage.removeItem('sirp_token');
+};
+
+// ============== USER MANAGEMENT (Admin only) ==============
+export const getUsers = () => api.get('/users');
+export const createUser = (userData) => api.post('/auth/register', userData);
+export const toggleUserActive = (userId) => api.put(`/users/${userId}/toggle-active`);
+export const deleteUser = (userId) => api.delete(`/users/${userId}`);
+export const autoAssignPetitions = (iterationNumber) => 
+  api.post(`/users/auto-assign-iteration/${iterationNumber}`);
+
+// ============== VALIDATOR ==============
+export const getMyPetitions = () => api.get('/validator/my-petitions');
+export const submitValidatorFeedback = (data) => api.post('/validator/submit-feedback', data);
+
+// ============== HEALTH & CONFIG ==============
+export const checkHealth = () => api.get('/health');
 export const getConfig = () => api.get('/config');
 export const updateConfig = (data) => api.put('/config', data);
 
-// State
+// ============== STATE ==============
 export const getState = () => api.get('/state');
 export const resetState = () => api.post('/state/reset');
 
-// File upload
+// ============== FILE UPLOAD ==============
 export const uploadExcel = (file) => {
   const formData = new FormData();
   formData.append('file', file);
@@ -30,7 +71,7 @@ export const uploadExcel = (file) => {
   });
 };
 
-// Documents
+// ============== DOCUMENTS ==============
 export const getDocuments = () => api.get('/documents');
 export const uploadDocument = (file, docType) => {
   const formData = new FormData();
@@ -52,35 +93,35 @@ export const uploadMultipleDocuments = (files, docType) => {
 };
 export const deleteDocument = (docId) => api.delete(`/documents/${docId}`);
 
-// Iterations
+// ============== ITERATIONS ==============
 export const getIterations = () => api.get('/iterations');
 export const startIteration = () => api.post('/iterations/start');
 export const getIterationPetitions = (iterationId) => api.get(`/iterations/${iterationId}/petitions`);
 
-// Feedback
+// ============== FEEDBACK ==============
 export const submitFeedback = (data) => api.post('/feedback', data);
 
-// Process
+// ============== PROCESS ==============
 export const processAll = () => api.post('/process-all');
 
-// Export
+// ============== EXPORT ==============
 export const getExportUrl = (iterationNumber) => `${API_BASE}/export/${iterationNumber}`;
 export const getExportAllUrl = () => `${API_BASE}/export-all`;
 
-// Statistics
+// ============== STATISTICS ==============
 export const getStats = () => api.get('/stats');
 
-// Petitions
+// ============== PETITIONS ==============
 export const getPetitions = (params) => api.get('/petitions', { params });
 
-// Quality Metrics
+// ============== QUALITY METRICS ==============
 export const getQualityMetrics = () => api.get('/metrics/quality');
 
-// AI Evaluation
+// ============== AI EVALUATION ==============
 export const evaluateResponse = (petitionId) => api.post(`/evaluate-response?petition_id=${petitionId}`);
 export const evaluateBatch = (iterationId) => api.post(`/evaluate-batch?iteration_id=${iterationId}`);
 
-// Reports
+// ============== REPORTS ==============
 export const generateFailureReport = () => api.get('/generate-failure-report');
 export const getTechnicalLogUrl = () => `${API_BASE}/generate-technical-log`;
 
