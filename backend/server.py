@@ -1624,6 +1624,69 @@ async def export_all():
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     )
 
+@api_router.get("/export-final")
+async def export_final_results():
+    """
+    Export final results matching original input format plus 3 additional columns:
+    - respuesta: AI generated response
+    - calificacion_ia: AI Judge score (0-5)
+    - calificacion_humana: Human score (0-5, if available)
+    """
+    petitions = await db.petitions.find({}, {"_id": 0}).to_list(100000)
+    
+    if not petitions:
+        raise HTTPException(status_code=404, detail="No hay datos para exportar")
+    
+    # Build export data with original columns + 3 new columns
+    export_data = []
+    for p in petitions:
+        row = {
+            "pregunta": p.get("question", ""),
+            "respuesta": p.get("response", ""),
+            "calificacion_ia": p.get("ai_score", None),
+            "calificacion_humana": p.get("human_score", None),
+        }
+        
+        # Add any original metadata columns if they exist
+        for key in ["categoria", "tema", "subtema", "fecha_radicacion", "radicado"]:
+            if key in p:
+                row[key] = p[key]
+        
+        export_data.append(row)
+    
+    # Create DataFrame with specific column order
+    df = pd.DataFrame(export_data)
+    
+    # Reorder columns: original columns first, then the 3 new ones
+    original_cols = [c for c in df.columns if c not in ["respuesta", "calificacion_ia", "calificacion_humana"]]
+    ordered_cols = original_cols + ["respuesta", "calificacion_ia", "calificacion_humana"]
+    df = df[ordered_cols]
+    
+    # Generate filename with timestamp
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    output_path = DATA_OUTPUT_DIR / f"resultados_finales_{timestamp}.xlsx"
+    
+    # Create Excel with formatting
+    with pd.ExcelWriter(output_path, engine='openpyxl') as writer:
+        df.to_excel(writer, index=False, sheet_name='Resultados')
+        
+        # Auto-adjust column widths
+        worksheet = writer.sheets['Resultados']
+        for idx, col in enumerate(df.columns):
+            max_length = max(
+                df[col].astype(str).map(len).max() if len(df) > 0 else 0,
+                len(col)
+            )
+            # Limit max width
+            adjusted_width = min(max_length + 2, 80)
+            worksheet.column_dimensions[chr(65 + idx) if idx < 26 else 'A' + chr(65 + idx - 26)].width = adjusted_width
+    
+    return FileResponse(
+        path=str(output_path),
+        filename=f"resultados_finales_{timestamp}.xlsx",
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+
 # --- Statistics ---
 @api_router.get("/stats", response_model=StatsResponse)
 async def get_statistics():
