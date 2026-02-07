@@ -11,6 +11,7 @@ import { ConocimientoPage } from "@/pages/ConocimientoPage";
 import { ConfiguracionPage } from "@/pages/ConfiguracionPage";
 import { ResultadosPage } from "@/pages/ResultadosPage";
 import { UsersPage } from "@/pages/UsersPage";
+import { MetricasValidadorPage } from "@/pages/MetricasValidadorPage";
 import { Loader2 } from "lucide-react";
 
 // Protected Route wrapper
