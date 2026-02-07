@@ -27,7 +27,9 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     // Don't redirect on login failure - let the component handle it
-    const isLoginEndpoint = error.config?.url?.includes('/auth/login');
+    const requestUrl = error.config?.url || '';
+    const isLoginEndpoint = requestUrl.includes('/auth/login') || requestUrl.includes('auth/login');
+    
     if (error.response?.status === 401 && !isLoginEndpoint) {
       localStorage.removeItem('sirp_token');
       window.location.href = '/login';
