@@ -1367,8 +1367,8 @@ async def start_iteration():
     # Extract questions for clustering
     questions = [p['question'] for p in unprocessed]
     
-    # Perform clustering
-    cluster_info = cluster_questions_hdbscan(questions, min_cluster_size=3)
+    # Perform clustering (use lite mode if configured or too many questions)
+    cluster_info = cluster_questions_hdbscan(questions, min_cluster_size=3, use_lite_mode=ML_LITE_MODE)
     
     # Select representative samples from each cluster
     sample_ids = select_representative_samples(unprocessed, cluster_info, sample_size)
