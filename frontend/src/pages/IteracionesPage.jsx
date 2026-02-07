@@ -107,6 +107,7 @@ const getScoreLabel = (score) => {
 };
 
 export const IteracionesPage = () => {
+  const { isAdmin, isValidator } = useAuth();
   const [iterations, setIterations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedIteration, setSelectedIteration] = useState(null);
@@ -119,6 +120,7 @@ export const IteracionesPage = () => {
   const [viewMode, setViewMode] = useState("validation"); // "validation" or "list"
   const [editedResponse, setEditedResponse] = useState("");
   const [isEditing, setIsEditing] = useState(false);
+  const [validatorPetitions, setValidatorPetitions] = useState(null); // For validator-specific petitions
 
   const fetchIterations = async () => {
     try {
@@ -131,9 +133,28 @@ export const IteracionesPage = () => {
     }
   };
 
+  // Fetch petitions assigned to validator
+  const fetchValidatorPetitions = async () => {
+    try {
+      const response = await getMyPetitions();
+      setValidatorPetitions(response.data);
+      return response.data;
+    } catch (error) {
+      toast.error("Error al cargar peticiones asignadas");
+      return null;
+    }
+  };
+
   useEffect(() => {
-    fetchIterations();
-  }, []);
+    const init = async () => {
+      await fetchIterations();
+      // If user is validator, also fetch their assigned petitions
+      if (isValidator) {
+        await fetchValidatorPetitions();
+      }
+    };
+    init();
+  }, [isValidator]);
 
   const handleSelectIteration = async (iteration) => {
     setSelectedIteration(iteration);
