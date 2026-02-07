@@ -1176,31 +1176,50 @@ async def upload_multiple_documents(files: List[UploadFile] = File(...), doc_typ
             filename_lower = file.filename.lower()
             
             if filename_lower.endswith('.pdf'):
-                # For PDF files, try to extract text (basic support)
-                try:
-                    import io
-                    # Simple text extraction from PDF (works for text-based PDFs)
+                # Use PyMuPDF for high-quality PDF extraction
+                text_content = extract_text_from_pdf(content)
+                if not text_content:
+                    # Fallback to basic extraction
                     text_content = content.decode('latin-1', errors='ignore')
-                    # Remove binary garbage
                     text_content = ''.join(char for char in text_content if char.isprintable() or char in '\n\r\t')
-                except:
-                    text_content = f"[PDF file: {file.filename} - content extraction limited]"
+            elif filename_lower.endswith(('.docx', '.doc')):
+                # For Word documents - basic extraction
+                text_content = content.decode('utf-8', errors='ignore')
             else:
-                # Text-based files
+                # Text-based files (txt, md, etc.)
                 text_content = content.decode('utf-8', errors='ignore')
             
             if len(text_content.strip()) < 10:
                 errors.append({"filename": file.filename, "error": "Archivo vacío o sin contenido legible"})
                 continue
             
-            # Chunk the document
-            chunk_size = 1000
-            overlap = 100  # Add overlap for better context
+            # Improved chunking with semantic boundaries
+            chunk_size = 1500  # Larger chunks for better context
+            overlap = 200  # More overlap for continuity
             chunks = []
-            for i in range(0, len(text_content), chunk_size - overlap):
-                chunk = text_content[i:i + chunk_size]
-                if len(chunk.strip()) > 50:  # Only add meaningful chunks
-                    chunks.append(chunk)
+            
+            # Try to split on paragraph boundaries
+            paragraphs = text_content.split('\n\n')
+            current_chunk = ""
+            
+            for para in paragraphs:
+                if len(current_chunk) + len(para) < chunk_size:
+                    current_chunk += para + "\n\n"
+                else:
+                    if len(current_chunk.strip()) > 50:
+                        chunks.append(current_chunk.strip())
+                    current_chunk = para + "\n\n"
+            
+            # Add the last chunk
+            if len(current_chunk.strip()) > 50:
+                chunks.append(current_chunk.strip())
+            
+            # If paragraph splitting didn't work well, fall back to character-based
+            if len(chunks) == 0:
+                for i in range(0, len(text_content), chunk_size - overlap):
+                    chunk = text_content[i:i + chunk_size]
+                    if len(chunk.strip()) > 50:
+                        chunks.append(chunk)
             
             if not chunks:
                 errors.append({"filename": file.filename, "error": "No se pudieron generar fragmentos válidos"})
@@ -1233,10 +1252,11 @@ async def upload_multiple_documents(files: List[UploadFile] = File(...), doc_typ
                 "filename": file.filename,
                 "document_id": doc.id,
                 "chunks_created": len(chunks),
+                "content_length": len(text_content),
                 "status": "success"
             })
             
-            logger.info(f"Document uploaded: {file.filename} - {len(chunks)} chunks")
+            logger.info(f"Document uploaded: {file.filename} - {len(chunks)} chunks, {len(text_content)} chars")
             
         except Exception as e:
             logger.error(f"Error processing file {file.filename}: {e}")
