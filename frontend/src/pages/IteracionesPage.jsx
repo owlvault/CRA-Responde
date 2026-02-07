@@ -347,11 +347,20 @@ export const IteracionesPage = () => {
         })),
       };
       
-      const response = await submitFeedback(feedbackData);
+      // Use the appropriate endpoint based on role
+      const response = isValidator 
+        ? await submitValidatorFeedback(feedbackData)
+        : await submitFeedback(feedbackData);
+        
       toast.success(`Retroalimentación enviada. Calidad promedio: ${response.data.avg_quality.toFixed(1)}`);
       fetchIterations();
       setSelectedIteration(null);
       setPetitions([]);
+      
+      // Refresh validator petitions if validator
+      if (isValidator) {
+        fetchValidatorPetitions();
+      }
     } catch (error) {
       toast.error("Error al enviar retroalimentación");
     } finally {
