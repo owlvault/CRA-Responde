@@ -571,6 +571,58 @@ async def get_approved_examples() -> List[Dict]:
     ).sort("human_score", -1).limit(5).to_list(5)
     return examples
 
+def extract_text_from_pdf(pdf_content: bytes) -> str:
+    """
+    Extract text from PDF using PyMuPDF (fitz) with improved quality.
+    Handles text-based PDFs, maintains structure, and extracts tables.
+    """
+    try:
+        # Open PDF from bytes
+        doc = fitz.open(stream=pdf_content, filetype="pdf")
+        
+        full_text = []
+        
+        for page_num, page in enumerate(doc):
+            # Extract text with layout preservation
+            text = page.get_text("text")
+            
+            if text.strip():
+                # Add page marker for reference
+                full_text.append(f"\n--- Página {page_num + 1} ---\n")
+                full_text.append(text)
+            
+            # Try to extract tables if present
+            try:
+                tables = page.find_tables()
+                if tables and tables.tables:
+                    for table in tables.tables:
+                        table_data = table.extract()
+                        if table_data:
+                            full_text.append("\n[TABLA]\n")
+                            for row in table_data:
+                                row_text = " | ".join(str(cell) if cell else "" for cell in row)
+                                full_text.append(row_text + "\n")
+                            full_text.append("[/TABLA]\n")
+            except Exception as table_err:
+                logger.debug(f"Could not extract tables from page {page_num + 1}: {table_err}")
+        
+        doc.close()
+        
+        extracted_text = "".join(full_text)
+        
+        # Clean up the text
+        # Remove excessive whitespace while preserving paragraph structure
+        import re
+        extracted_text = re.sub(r'\n{3,}', '\n\n', extracted_text)
+        extracted_text = re.sub(r' {2,}', ' ', extracted_text)
+        
+        logger.info(f"PDF extraction successful: {len(extracted_text)} characters extracted")
+        return extracted_text
+        
+    except Exception as e:
+        logger.error(f"Error extracting PDF text: {e}")
+        return ""
+
 # ============== API ENDPOINTS ==============
 
 @api_router.get("/")
