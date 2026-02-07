@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { getPetitions, getExportAllUrl, getStats, generateFailureReport, getTechnicalLogUrl } from "@/lib/api";
+import { getPetitions, getExportAllUrl, getExportFinalUrl, getStats, generateFailureReport, getTechnicalLogUrl } from "@/lib/api";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
