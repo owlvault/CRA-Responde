@@ -97,6 +97,14 @@ function AppRoutes() {
             </ProtectedRoute>
           }
         />
+        <Route
+          path="/comparacion"
+          element={
+            <ProtectedRoute adminOnly>
+              <ComparacionPage />
+            </ProtectedRoute>
+          }
+        />
       </Route>
 
       {/* Catch all - redirect to login */}
