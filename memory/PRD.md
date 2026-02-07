@@ -30,40 +30,22 @@ Sistema para responder peticiones ciudadanas sobre servicios de aseo público ut
 - [x] Auto-evaluación con modelo "Juez" (Gemini)
 - [x] Soporte mejorado para PDFs con PyMuPDF
 - [x] Panel de métricas para validadores
-- [x] **Dashboard de comparación Humano vs IA**
-- [x] **Exportación de métricas a Excel**
-- [x] **Notificaciones cuando se asignan peticiones**
-- [x] **Modo offline completo**
-- [x] **Gráfico de dispersión human_score vs ai_score**
+- [x] Dashboard de comparación Humano vs IA
+- [x] Exportación de métricas a Excel
+- [x] Notificaciones cuando se asignan peticiones
+- [x] Modo offline completo
+- [x] Gráfico de dispersión human_score vs ai_score
+- [x] **Exportación final: archivo original + respuesta + calificación IA + calificación humana**
 
-## Implementado v3.2 (2026-02-07)
+## Formato de Exportación Final
 
-### Dashboard de Comparación Humano vs IA
-- **Ruta**: `/comparacion` (admin only)
-- **Gráfico de Dispersión**: Visualización interactiva human_score vs ai_score
-- **Estadísticas**: Correlación, tasa de acuerdo, discrepancia promedio
-- **Casos Atípicos**: Tabla de respuestas con mayor discrepancia
-- **Por Iteración**: Comparación de promedios por iteración
+El endpoint `GET /api/export-final` genera un archivo Excel con:
+- **pregunta**: La pregunta original del ciudadano
+- **respuesta**: La respuesta generada por IA
+- **calificacion_ia**: Score del modelo juez (0-5, NaN si no evaluada)
+- **calificacion_humana**: Score del validador humano (0-5, NaN si no evaluada)
 
-### Exportación de Métricas a Excel
-- **Endpoint**: `GET /api/export/metrics/excel`
-- **Contenido**: 3 hojas (Validadores, Iteraciones, Comparación H vs IA)
-- **Botón**: "Exportar Excel" en página de métricas
-
-### Sistema de Notificaciones
-- **In-App**: Icono de campana en header con popover
-- **Endpoints**:
-  - `GET /api/notifications`: Lista de notificaciones
-  - `PUT /api/notifications/{id}/read`: Marcar como leída
-  - `PUT /api/notifications/read-all`: Marcar todas como leídas
-- **Email**: Placeholder implementado (MOCKED - solo loguea)
-- **Automático**: Se envían notificaciones cuando se asignan peticiones
-
-### Modo Offline Completo
-- **Service Worker**: `/service-worker.js`
-- **Caché**: Recursos estáticos y respuestas API
-- **IndexedDB**: Almacenamiento de datos offline
-- **Indicador**: Badge visual cuando está sin conexión
+Acceso desde UI: Página "Resultados" → Botón "Descargar Resultados Finales"
 
 ## Credenciales de Prueba
 - **Admin**: admin@sirp-aseo.com / admin123
@@ -71,6 +53,12 @@ Sistema para responder peticiones ciudadanas sobre servicios de aseo público ut
 
 ## Endpoints Principales
 ```
+# Exportación
+GET /api/export/{iteration_number}   # Exportar iteración específica
+GET /api/export-all                  # Exportar todo (formato interno)
+GET /api/export-final                # ⭐ NUEVO: Archivo final con 4 columnas
+GET /api/export/metrics/excel        # Métricas en Excel (admin)
+
 # Autenticación
 POST /api/auth/login
 POST /api/auth/register
@@ -95,9 +83,6 @@ GET  /api/notifications
 PUT  /api/notifications/{id}/read
 PUT  /api/notifications/read-all
 
-# Exportar
-GET /api/export/metrics/excel (genera .xlsx)
-
 # Evaluación IA
 POST /api/evaluate-response?petition_id=<id>
 POST /api/evaluate-batch?iteration_id=<id>
@@ -108,20 +93,11 @@ GET  /api/documents
 DELETE /api/documents/{id}
 ```
 
-## Backlog Priorizado - TODO COMPLETADO ✅
+## Backlog - TODO COMPLETADO ✅
 
-### P0 (Crítico) - COMPLETADO
-- [x] Sistema multiusuario con roles
-- [x] Auto-evaluación con modelo Juez
-- [x] Soporte mejorado para PDFs
-- [x] Panel de métricas para validadores
-- [x] Dashboard de comparación humano vs IA
-- [x] Gráfico de dispersión human_score vs ai_score
-- [x] Exportación de métricas a Excel
-- [x] Notificaciones cuando se asignan peticiones
-- [x] Modo offline completo
+Todas las funcionalidades solicitadas han sido implementadas.
 
-### P1 (Pendiente para futuro)
+### Pendiente para futuro
 - [ ] Integración real con servicio de email (SendGrid/Resend)
 - [ ] Tema oscuro
 - [ ] Histórico de versiones de respuestas
