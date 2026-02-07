@@ -135,7 +135,7 @@ export const LoginPage = () => {
 
         {/* Footer */}
         <p className="text-center text-xs text-muted-foreground mt-6">
-          © 2025 SIRP-Aseo. Todos los derechos reservados.
+          © 2025 SABIA - CRA. Todos los derechos reservados.
         </p>
       </div>
     </div>
