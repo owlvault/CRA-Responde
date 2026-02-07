@@ -75,7 +75,7 @@ EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY', '')
 # ML Lite Mode - use random sampling instead of HDBSCAN clustering (for resource-constrained environments)
 ML_LITE_MODE = os.environ.get('ML_LITE_MODE', 'false').lower() == 'true'
 
-app = FastAPI(title="SIRP-Aseo API", version="3.2.0")
+app = FastAPI(title="SABIA API - CRA", version="3.2.0", description="Asistente IA de la CRA para responder inquietudes ciudadanas sobre marcos tarifarios")
 api_router = APIRouter(prefix="/api")
 
 # Configure logging
