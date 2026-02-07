@@ -122,6 +122,10 @@ export const getPetitions = (params) => api.get('/petitions', { params });
 // ============== QUALITY METRICS ==============
 export const getQualityMetrics = () => api.get('/metrics/quality');
 
+// ============== VALIDATOR METRICS ==============
+export const getAllValidatorsMetrics = () => api.get('/metrics/validators');
+export const getMyPerformanceMetrics = () => api.get('/metrics/my-performance');
+
 // ============== AI EVALUATION ==============
 export const evaluateResponse = (petitionId) => api.post(`/evaluate-response?petition_id=${petitionId}`);
 export const evaluateBatch = (iterationId) => api.post(`/evaluate-batch?iteration_id=${iterationId}`);
