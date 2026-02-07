@@ -2037,6 +2037,163 @@ async def generate_technical_log():
         media_type="text/plain"
     )
 
+# ============== VALIDATOR METRICS ENDPOINTS ==============
+
+class ValidatorMetricsResponse(BaseModel):
+    validator_id: str
+    validator_name: str
+    total_validated: int
+    validated_by_iteration: Dict[int, int]
+    avg_score_given: float
+    score_distribution: Dict[str, int]
+    avg_validation_time_minutes: Optional[float]
+    quality_trend: List[Dict[str, Any]]
+    productivity_score: float
+
+@api_router.get("/metrics/validators")
+async def get_all_validators_metrics(current_admin: Dict = Depends(get_current_admin)):
+    """Get performance metrics for all validators (admin only)"""
+    validators = await db.users.find({"role": UserRole.VALIDATOR}, {"_id": 0}).to_list(100)
+    
+    metrics = []
+    for validator in validators:
+        validator_metrics = await calculate_validator_metrics(validator['id'])
+        validator_metrics['validator_name'] = validator['name']
+        validator_metrics['validator_email'] = validator['email']
+        validator_metrics['is_active'] = validator.get('is_active', True)
+        metrics.append(validator_metrics)
+    
+    # Sort by productivity score
+    metrics.sort(key=lambda x: x.get('productivity_score', 0), reverse=True)
+    
+    return {
+        "validators": metrics,
+        "total_validators": len(validators),
+        "summary": {
+            "total_validations": sum(m['total_validated'] for m in metrics),
+            "avg_quality": round(sum(m['avg_score_given'] for m in metrics if m['total_validated'] > 0) / max(len([m for m in metrics if m['total_validated'] > 0]), 1), 2)
+        }
+    }
+
+@api_router.get("/metrics/my-performance")
+async def get_my_performance_metrics(current_user: Dict = Depends(get_current_user)):
+    """Get performance metrics for the current validator"""
+    metrics = await calculate_validator_metrics(current_user['id'])
+    metrics['validator_name'] = current_user['name']
+    
+    # Get comparison with average (anonymized)
+    all_validators = await db.users.find({"role": UserRole.VALIDATOR}, {"_id": 0, "id": 1}).to_list(100)
+    all_metrics = []
+    for v in all_validators:
+        vm = await calculate_validator_metrics(v['id'])
+        if vm['total_validated'] > 0:
+            all_metrics.append(vm)
+    
+    if all_metrics:
+        avg_validated = sum(m['total_validated'] for m in all_metrics) / len(all_metrics)
+        avg_score = sum(m['avg_score_given'] for m in all_metrics) / len(all_metrics)
+        avg_productivity = sum(m['productivity_score'] for m in all_metrics) / len(all_metrics)
+        
+        metrics['comparison'] = {
+            "your_validated": metrics['total_validated'],
+            "avg_validated": round(avg_validated, 1),
+            "your_avg_score": metrics['avg_score_given'],
+            "team_avg_score": round(avg_score, 2),
+            "your_productivity": metrics['productivity_score'],
+            "team_avg_productivity": round(avg_productivity, 1),
+            "percentile": calculate_percentile(metrics['productivity_score'], [m['productivity_score'] for m in all_metrics])
+        }
+    
+    return metrics
+
+async def calculate_validator_metrics(validator_id: str) -> Dict:
+    """Calculate detailed metrics for a specific validator"""
+    # Get all petitions validated by this user
+    validated_petitions = await db.petitions.find(
+        {"validated_by": validator_id, "human_score": {"$ne": None}},
+        {"_id": 0}
+    ).to_list(10000)
+    
+    total_validated = len(validated_petitions)
+    
+    if total_validated == 0:
+        return {
+            "validator_id": validator_id,
+            "total_validated": 0,
+            "validated_by_iteration": {},
+            "avg_score_given": 0.0,
+            "score_distribution": {"1-2": 0, "2-3": 0, "3-4": 0, "4-5": 0},
+            "avg_validation_time_minutes": None,
+            "quality_trend": [],
+            "productivity_score": 0.0
+        }
+    
+    # Count by iteration
+    validated_by_iteration = {}
+    for p in validated_petitions:
+        iter_num = p.get('iteration_generated', 0)
+        validated_by_iteration[iter_num] = validated_by_iteration.get(iter_num, 0) + 1
+    
+    # Calculate average score given
+    scores = [p['human_score'] for p in validated_petitions if p.get('human_score') is not None]
+    avg_score = sum(scores) / len(scores) if scores else 0.0
+    
+    # Score distribution
+    score_dist = {"1-2": 0, "2-3": 0, "3-4": 0, "4-5": 0}
+    for score in scores:
+        if score < 2:
+            score_dist["1-2"] += 1
+        elif score < 3:
+            score_dist["2-3"] += 1
+        elif score < 4:
+            score_dist["3-4"] += 1
+        else:
+            score_dist["4-5"] += 1
+    
+    # Quality trend (average score by iteration)
+    quality_trend = []
+    for iter_num in sorted(validated_by_iteration.keys()):
+        iter_scores = [p['human_score'] for p in validated_petitions 
+                       if p.get('iteration_generated') == iter_num and p.get('human_score') is not None]
+        if iter_scores:
+            quality_trend.append({
+                "iteration": iter_num,
+                "avg_score": round(sum(iter_scores) / len(iter_scores), 2),
+                "count": len(iter_scores)
+            })
+    
+    # Productivity score (normalized 0-100)
+    # Based on: validations count, consistency (low variance in scores), approval rate
+    approval_rate = sum(1 for s in scores if s >= 4) / len(scores) if scores else 0
+    score_variance = np.var(scores) if len(scores) > 1 else 0
+    consistency_factor = max(0, 1 - (score_variance / 5))  # Lower variance = higher consistency
+    
+    productivity_score = (
+        min(total_validated / 50, 1) * 40 +  # Up to 40 points for volume (50 validations = max)
+        approval_rate * 30 +  # Up to 30 points for approval rate
+        consistency_factor * 30  # Up to 30 points for consistency
+    )
+    
+    return {
+        "validator_id": validator_id,
+        "total_validated": total_validated,
+        "validated_by_iteration": validated_by_iteration,
+        "avg_score_given": round(avg_score, 2),
+        "score_distribution": score_dist,
+        "avg_validation_time_minutes": None,  # Would require timestamp tracking
+        "quality_trend": quality_trend,
+        "productivity_score": round(productivity_score, 1),
+        "approval_rate": round(approval_rate * 100, 1)
+    }
+
+def calculate_percentile(value: float, all_values: List[float]) -> int:
+    """Calculate percentile ranking"""
+    if not all_values:
+        return 50
+    sorted_values = sorted(all_values)
+    count_below = sum(1 for v in sorted_values if v < value)
+    return int((count_below / len(sorted_values)) * 100)
+
 # Include router
 app.include_router(api_router)
 
