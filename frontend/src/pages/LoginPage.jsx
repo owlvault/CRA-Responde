@@ -47,11 +47,11 @@ export const LoginPage = () => {
               <Scale className="h-8 w-8 text-primary-foreground" />
             </div>
             <h1 className="text-3xl font-heading font-bold text-foreground">
-              SIRP-Aseo
+              SABIA
             </h1>
           </div>
           <p className="text-muted-foreground text-center text-sm">
-            Sistema Inteligente de Respuesta a Peticiones
+            Asistente IA de la CRA para marcos tarifarios
           </p>
         </div>
 
