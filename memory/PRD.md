@@ -1,7 +1,7 @@
-# SIRP-Aseo - Sistema Inteligente de Respuesta a Peticiones Ciudadanas
+# SABIA - Asistente IA de la CRA para Marcos Tarifarios
 
-## Problema Original
-Sistema para responder peticiones ciudadanas sobre servicios de aseo público utilizando RAG avanzado, con control de costos (FinOps), iteraciones de entrenamiento con human-in-the-loop, y dashboard de control.
+## Descripción
+**SABIA** es el asistente de inteligencia artificial de la **CRA** (Comisión de Regulación de Agua Potable y Saneamiento Básico) para responder inquietudes ciudadanas sobre los nuevos marcos tarifarios.
 
 ## Arquitectura
 - **Frontend**: React + Shadcn/UI + Recharts + Tailwind CSS
@@ -17,7 +17,7 @@ Sistema para responder peticiones ciudadanas sobre servicios de aseo público ut
 1. **Administradores**: Acceso completo - configuran sistema, monitorean costos, gestionan usuarios
 2. **Validadores**: Acceso limitado - validan respuestas de peticiones asignadas, ven sus métricas
 
-## Core Requirements - COMPLETADOS ✅
+## Funcionalidades Implementadas ✅
 - [x] Ingesta de archivos Excel con peticiones
 - [x] Deduplicación semántica de preguntas
 - [x] Sistema RAG con base de conocimiento restringida
@@ -35,29 +35,27 @@ Sistema para responder peticiones ciudadanas sobre servicios de aseo público ut
 - [x] Notificaciones cuando se asignan peticiones
 - [x] Modo offline completo
 - [x] Gráfico de dispersión human_score vs ai_score
-- [x] **Exportación final: archivo original + respuesta + calificación IA + calificación humana**
+- [x] Exportación final: archivo original + respuesta + calificación IA + calificación humana
+
+## Credenciales de Prueba
+- **Admin**: admin@sirp-aseo.com / admin123
+- **Validador**: validador@sirp-aseo.com / val123
 
 ## Formato de Exportación Final
 
 El endpoint `GET /api/export-final` genera un archivo Excel con:
 - **pregunta**: La pregunta original del ciudadano
 - **respuesta**: La respuesta generada por IA
-- **calificacion_ia**: Score del modelo juez (0-5, NaN si no evaluada)
-- **calificacion_humana**: Score del validador humano (0-5, NaN si no evaluada)
-
-Acceso desde UI: Página "Resultados" → Botón "Descargar Resultados Finales"
-
-## Credenciales de Prueba
-- **Admin**: admin@sirp-aseo.com / admin123
-- **Validador**: validador@sirp-aseo.com / val123
+- **calificacion_ia**: Score del modelo juez (0-5)
+- **calificacion_humana**: Score del validador humano (0-5)
 
 ## Endpoints Principales
 ```
 # Exportación
-GET /api/export/{iteration_number}   # Exportar iteración específica
-GET /api/export-all                  # Exportar todo (formato interno)
-GET /api/export-final                # ⭐ NUEVO: Archivo final con 4 columnas
-GET /api/export/metrics/excel        # Métricas en Excel (admin)
+GET /api/export/{iteration_number}
+GET /api/export-all
+GET /api/export-final
+GET /api/export/metrics/excel
 
 # Autenticación
 POST /api/auth/login
@@ -71,7 +69,7 @@ DELETE /api/users/{id}
 POST /api/users/auto-assign-iteration/{num}
 
 # Métricas
-GET /api/metrics/validators (admin)
+GET /api/metrics/validators
 GET /api/metrics/my-performance
 GET /api/metrics/quality
 
@@ -88,31 +86,13 @@ POST /api/evaluate-response?petition_id=<id>
 POST /api/evaluate-batch?iteration_id=<id>
 
 # Documentos
-POST /api/documents/batch (multifile upload con soporte PDF mejorado)
+POST /api/documents/batch
 GET  /api/documents
 DELETE /api/documents/{id}
 ```
-
-## Backlog - TODO COMPLETADO ✅
-
-Todas las funcionalidades solicitadas han sido implementadas.
-
-### Pendiente para futuro
-- [ ] Integración real con servicio de email (SendGrid/Resend)
-- [ ] Tema oscuro
-- [ ] Histórico de versiones de respuestas
-
-## Documentación
-- Plan de implementación: /app/docs/PLAN_IMPLEMENTACION_V2.md
-- Auditoría de requerimientos: /app/docs/AUDITORIA_REQUERIMIENTOS.md
-- Flujo de trabajo: /app/docs/FLUJO_TRABAJO_COMPLETO.md
-
-## Test Reports
-- iteration_6.json: Sistema multiusuario (17/17 backend)
-- iteration_7.json: Métricas + PDF + Evaluación IA (17/17 backend)
-- iteration_8.json: Comparación H vs IA + Notificaciones + Offline (16/16 backend)
 
 ## Notas Técnicas
 - **Email Notifications**: Actualmente MOCKED - se loguean pero no se envían
 - **Modo Offline**: Datos cacheados por 1 hora máximo
 - **PDF Extraction**: Soporta texto estructurado y tablas con PyMuPDF
+- **Version**: 3.2.0
