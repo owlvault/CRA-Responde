@@ -112,6 +112,7 @@ export const processAll = () => api.post('/process-all');
 // ============== EXPORT ==============
 export const getExportUrl = (iterationNumber) => `${API_BASE}/export/${iterationNumber}`;
 export const getExportAllUrl = () => `${API_BASE}/export-all`;
+export const getExportFinalUrl = () => `${API_BASE}/export-final`;
 
 // ============== STATISTICS ==============
 export const getStats = () => api.get('/stats');
