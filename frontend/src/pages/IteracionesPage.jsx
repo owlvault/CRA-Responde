@@ -161,15 +161,32 @@ export const IteracionesPage = () => {
     setCurrentIndex(0);
     setViewMode("validation");
     try {
-      const response = await getIterationPetitions(iteration.id);
-      setPetitions(response.data);
+      let petitionsData;
+      
+      if (isValidator) {
+        // Validators see only their assigned petitions for this iteration
+        const validatorData = await fetchValidatorPetitions();
+        if (validatorData) {
+          petitionsData = validatorData.petitions.filter(
+            p => p.iteration_generated === iteration.iteration_number
+          );
+        } else {
+          petitionsData = [];
+        }
+      } else {
+        // Admins see all petitions
+        const response = await getIterationPetitions(iteration.id);
+        petitionsData = response.data;
+      }
+      
+      setPetitions(petitionsData);
       
       // Initialize all states
       const initialFeedbacks = {};
       const initialRubric = {};
       const initialComments = {};
       
-      response.data.forEach((p) => {
+      petitionsData.forEach((p) => {
         const score = p.human_score !== null ? p.human_score : 3;
         initialFeedbacks[p.id] = score;
         initialRubric[p.id] = {
