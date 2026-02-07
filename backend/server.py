@@ -1673,13 +1673,19 @@ async def export_final_results():
         # Auto-adjust column widths
         worksheet = writer.sheets['Resultados']
         for idx, col in enumerate(df.columns):
-            max_length = max(
-                df[col].astype(str).map(len).max() if len(df) > 0 else 0,
-                len(col)
-            )
-            # Limit max width
+            try:
+                col_data_max = df[col].astype(str).map(len).max() if len(df) > 0 else 0
+                # Handle NaN/None
+                if pd.isna(col_data_max):
+                    col_data_max = 0
+                max_length = max(int(col_data_max), len(str(col)))
+            except:
+                max_length = len(str(col))
+            
+            # Limit max width and get column letter
             adjusted_width = min(max_length + 2, 80)
-            worksheet.column_dimensions[chr(65 + idx) if idx < 26 else 'A' + chr(65 + idx - 26)].width = adjusted_width
+            col_letter = chr(65 + idx) if idx < 26 else chr(65 + idx // 26 - 1) + chr(65 + idx % 26)
+            worksheet.column_dimensions[col_letter].width = adjusted_width
     
     return FileResponse(
         path=str(output_path),
