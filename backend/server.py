@@ -2569,7 +2569,7 @@ async def export_metrics_excel(current_user: Dict = Depends(get_current_admin)):
     output.seek(0)
     
     # Save to temp file and return
-    filename = f"metricas_sirp_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
+    filename = f"metricas_sabia_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
     filepath = f"/tmp/{filename}"
     
     with open(filepath, 'wb') as f:
