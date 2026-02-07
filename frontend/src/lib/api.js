@@ -13,7 +13,7 @@ const api = axios.create({
 // Add token to requests
 api.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('sirp_token');
+    const token = localStorage.getItem('sabia_token');
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -32,7 +32,7 @@ api.interceptors.response.use(
     const isAlreadyOnLogin = window.location.pathname === '/login';
     
     if (error.response?.status === 401 && !isLoginEndpoint && !isAlreadyOnLogin) {
-      localStorage.removeItem('sirp_token');
+      localStorage.removeItem('sabia_token');
       window.location.href = '/login';
     }
     return Promise.reject(error);
@@ -43,7 +43,7 @@ api.interceptors.response.use(
 export const loginUser = (credentials) => api.post('/auth/login', credentials);
 export const getCurrentUser = () => api.get('/auth/me');
 export const logoutUser = () => {
-  localStorage.removeItem('sirp_token');
+  localStorage.removeItem('sabia_token');
 };
 
 // ============== USER MANAGEMENT (Admin only) ==============
