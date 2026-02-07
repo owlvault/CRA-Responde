@@ -1465,7 +1465,8 @@ async def get_iteration_petitions(iteration_id: str):
     return petitions
 
 @api_router.post("/feedback")
-async def submit_feedback(feedback: FeedbackBatch):
+async def submit_feedback(feedback: FeedbackBatch, current_user: Dict = Depends(get_current_user)):
+    """Submit feedback for petitions (updates who validated each petition)"""
     iteration = await db.iterations.find_one({"id": feedback.iteration_id}, {"_id": 0})
     if not iteration:
         raise HTTPException(status_code=404, detail="Iteración no encontrada")
@@ -1481,7 +1482,9 @@ async def submit_feedback(feedback: FeedbackBatch):
             {"id": fb.petition_id},
             {"$set": {
                 "human_score": fb.score,
-                "is_approved": is_approved
+                "is_approved": is_approved,
+                "validated_by": current_user['id'],
+                "validated_at": datetime.now(timezone.utc).isoformat()
             }}
         )
     
