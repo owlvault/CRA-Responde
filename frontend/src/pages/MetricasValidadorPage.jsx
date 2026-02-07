@@ -1,8 +1,9 @@
 import { useState, useEffect } from "react";
 import { useAuth } from "@/context/AuthContext";
-import { getAllValidatorsMetrics, getMyPerformanceMetrics } from "@/lib/api";
+import { getAllValidatorsMetrics, getMyPerformanceMetrics, getExportMetricsExcelUrl } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -32,6 +33,7 @@ import {
   Loader2,
   Star,
   BarChart3,
+  Download,
 } from "lucide-react";
 
 const COLORS = ['#ef4444', '#f97316', '#eab308', '#22c55e'];
