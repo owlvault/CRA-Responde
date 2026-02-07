@@ -118,12 +118,15 @@ function AppRoutes() {
 function App() {
   return (
     <div className="App">
-      <BrowserRouter>
-        <AuthProvider>
-          <AppRoutes />
-        </AuthProvider>
-      </BrowserRouter>
-      <Toaster position="top-right" richColors />
+      <OfflineProvider>
+        <BrowserRouter>
+          <AuthProvider>
+            <AppRoutes />
+          </AuthProvider>
+        </BrowserRouter>
+        <Toaster position="top-right" richColors />
+        <OfflineIndicator />
+      </OfflineProvider>
     </div>
   );
 }
