@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Badge } from "@/components/ui/badge";
+import { NotificationsPopover } from "@/components/NotificationsPopover";
 import {
   LayoutDashboard,
   Upload,
@@ -30,6 +31,7 @@ import {
   Shield,
   UserCheck,
   BarChart3,
+  GitCompare,
 } from "lucide-react";
 
 export const Layout = () => {
@@ -43,6 +45,7 @@ export const Layout = () => {
     { name: "Ingesta de Datos", href: "/ingesta", icon: Upload, adminOnly: true },
     { name: "Iteraciones", href: "/iteraciones", icon: RefreshCw, adminOnly: false },
     { name: "Mi Rendimiento", href: "/metricas", icon: BarChart3, adminOnly: false },
+    { name: "Humano vs IA", href: "/comparacion", icon: GitCompare, adminOnly: true },
     { name: "Base de Conocimiento", href: "/conocimiento", icon: BookOpen, adminOnly: true },
     { name: "Resultados", href: "/resultados", icon: FileText, adminOnly: true },
     { name: "Configuración", href: "/configuracion", icon: Settings, adminOnly: true },
