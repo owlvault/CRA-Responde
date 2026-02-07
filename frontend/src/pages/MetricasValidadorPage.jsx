@@ -106,7 +106,7 @@ export const MetricasValidadorPage = () => {
   };
 
   const handleExportExcel = () => {
-    const token = localStorage.getItem('sirp_token');
+    const token = localStorage.getItem('sabia_token');
     const url = getExportMetricsExcelUrl();
     // Open in new window with auth header via fetch
     fetch(url, {
