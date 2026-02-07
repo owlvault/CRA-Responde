@@ -218,7 +218,7 @@ export const UsersPage = () => {
               <DialogHeader>
                 <DialogTitle>Crear Nuevo Usuario</DialogTitle>
                 <DialogDescription>
-                  Agrega un nuevo usuario al sistema SIRP-Aseo.
+                  Agrega un nuevo usuario al sistema SABIA.
                 </DialogDescription>
               </DialogHeader>
               <form onSubmit={handleCreateUser} className="space-y-4">
