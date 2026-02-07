@@ -68,9 +68,9 @@ export const LoginPage = () => {
           <CardContent>
             <form onSubmit={handleSubmit} className="space-y-4">
               {error && (
-                <Alert variant="destructive" className="py-2">
+                <Alert variant="destructive" className="py-2" data-testid="login-error-alert">
                   <AlertCircle className="h-4 w-4" />
-                  <AlertDescription>{error}</AlertDescription>
+                  <AlertDescription data-testid="login-error-message">{error}</AlertDescription>
                 </Alert>
               )}
               
