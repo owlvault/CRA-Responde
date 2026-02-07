@@ -126,6 +126,17 @@ export const getQualityMetrics = () => api.get('/metrics/quality');
 export const getAllValidatorsMetrics = () => api.get('/metrics/validators');
 export const getMyPerformanceMetrics = () => api.get('/metrics/my-performance');
 
+// ============== HUMAN VS AI COMPARISON ==============
+export const getHumanVsAiComparison = () => api.get('/comparison/human-vs-ai');
+
+// ============== NOTIFICATIONS ==============
+export const getNotifications = () => api.get('/notifications');
+export const markNotificationRead = (notificationId) => api.put(`/notifications/${notificationId}/read`);
+export const markAllNotificationsRead = () => api.put('/notifications/read-all');
+
+// ============== EXPORT METRICS ==============
+export const getExportMetricsExcelUrl = () => `${API_BASE}/export/metrics/excel`;
+
 // ============== AI EVALUATION ==============
 export const evaluateResponse = (petitionId) => api.post(`/evaluate-response?petition_id=${petitionId}`);
 export const evaluateBatch = (iterationId) => api.post(`/evaluate-batch?iteration_id=${iterationId}`);
