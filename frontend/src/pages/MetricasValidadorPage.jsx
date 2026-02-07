@@ -105,19 +105,48 @@ export const MetricasValidadorPage = () => {
     return "Necesita mejorar";
   };
 
+  const handleExportExcel = () => {
+    const token = localStorage.getItem('sirp_token');
+    const url = getExportMetricsExcelUrl();
+    // Open in new window with auth header via fetch
+    fetch(url, {
+      headers: { Authorization: `Bearer ${token}` }
+    })
+      .then(res => res.blob())
+      .then(blob => {
+        const downloadUrl = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = downloadUrl;
+        a.download = `metricas_sirp_${new Date().toISOString().split('T')[0]}.xlsx`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(downloadUrl);
+      })
+      .catch(err => console.error('Export error:', err));
+  };
+
   return (
     <div className="space-y-6" data-testid="metricas-page">
       {/* Header */}
-      <div>
-        <h1 className="text-2xl font-heading font-bold text-foreground flex items-center gap-2">
-          <BarChart3 className="h-6 w-6" />
-          {isAdmin ? "Métricas de Validadores" : "Mi Rendimiento"}
-        </h1>
-        <p className="text-muted-foreground mt-1">
-          {isAdmin
-            ? "Monitorea el rendimiento de todos los validadores"
-            : "Visualiza tu progreso y métricas de validación"}
-        </p>
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div>
+          <h1 className="text-2xl font-heading font-bold text-foreground flex items-center gap-2">
+            <BarChart3 className="h-6 w-6" />
+            {isAdmin ? "Métricas de Validadores" : "Mi Rendimiento"}
+          </h1>
+          <p className="text-muted-foreground mt-1">
+            {isAdmin
+              ? "Monitorea el rendimiento de todos los validadores"
+              : "Visualiza tu progreso y métricas de validación"}
+          </p>
+        </div>
+        {isAdmin && (
+          <Button onClick={handleExportExcel} variant="outline" data-testid="export-excel-btn">
+            <Download className="h-4 w-4 mr-2" />
+            Exportar Excel
+          </Button>
+        )}
       </div>
 
       {isAdmin ? (
