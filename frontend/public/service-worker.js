@@ -1,5 +1,5 @@
-// Service Worker for SIRP-Aseo PWA
-const CACHE_NAME = 'sirp-aseo-v1';
+// Service Worker for SABIA PWA
+const CACHE_NAME = 'sabia-v1';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
