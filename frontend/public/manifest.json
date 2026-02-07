@@ -1,6 +1,6 @@
 {
-  "short_name": "SIRP-Aseo",
-  "name": "Sistema Inteligente de Respuesta a Peticiones",
+  "short_name": "SABIA",
+  "name": "SABIA - Asistente IA de la CRA",
   "icons": [
     {
       "src": "favicon.ico",
@@ -12,5 +12,5 @@
   "display": "standalone",
   "theme_color": "#3b82f6",
   "background_color": "#ffffff",
-  "description": "Sistema RAG para respuesta automática de peticiones ciudadanas"
+  "description": "Asistente IA de la CRA para responder inquietudes ciudadanas sobre marcos tarifarios"
 }
