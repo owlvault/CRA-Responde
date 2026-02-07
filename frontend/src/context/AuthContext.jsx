@@ -21,7 +21,7 @@ export const AuthProvider = ({ children }) => {
   // Check if user is authenticated on mount
   useEffect(() => {
     const initAuth = async () => {
-      const savedToken = localStorage.getItem('sirp_token');
+      const savedToken = localStorage.getItem('sabia_token');
       if (savedToken) {
         try {
           const response = await getCurrentUser();
@@ -29,7 +29,7 @@ export const AuthProvider = ({ children }) => {
           setToken(savedToken);
         } catch (err) {
           // Token expired or invalid
-          localStorage.removeItem('sirp_token');
+          localStorage.removeItem('sabia_token');
           setToken(null);
           setUser(null);
         }
@@ -46,7 +46,7 @@ export const AuthProvider = ({ children }) => {
       const response = await loginUser({ email, password });
       const { access_token, user: userData } = response.data;
       
-      localStorage.setItem('sirp_token', access_token);
+      localStorage.setItem('sabia_token', access_token);
       setToken(access_token);
       setUser(userData);
       setLoginLoading(false);
@@ -60,7 +60,7 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const logout = useCallback(() => {
-    localStorage.removeItem('sirp_token');
+    localStorage.removeItem('sabia_token');
     setToken(null);
     setUser(null);
     logoutUser();
