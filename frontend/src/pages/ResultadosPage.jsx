@@ -135,9 +135,13 @@ export const ResultadosPage = () => {
             <FileWarning className="h-4 w-4 mr-2" />
             Reporte de Fallas
           </Button>
-          <Button onClick={handleExportAll} data-testid="export-all-btn">
+          <Button variant="outline" onClick={handleExportAll} data-testid="export-all-btn">
             <Download className="h-4 w-4 mr-2" />
             Exportar Todo
+          </Button>
+          <Button onClick={handleExportFinal} data-testid="export-final-btn">
+            <Download className="h-4 w-4 mr-2" />
+            Descargar Resultados Finales
           </Button>
         </div>
       </div>
