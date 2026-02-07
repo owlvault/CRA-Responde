@@ -93,6 +93,11 @@ export const ResultadosPage = () => {
     window.open(getExportAllUrl(), '_blank');
   };
 
+  const handleExportFinal = () => {
+    window.open(getExportFinalUrl(), '_blank');
+    toast.success("Generando archivo final con respuestas y calificaciones...");
+  };
+
   const handleGenerateFailureReport = async () => {
     try {
       const response = await generateFailureReport();
