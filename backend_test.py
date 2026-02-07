@@ -14,7 +14,7 @@ import tempfile
 import pandas as pd
 
 class SIRPAseoAPITester:
-    def __init__(self, base_url="https://metodologia-tarifa.preview.emergentagent.com"):
+    def __init__(self, base_url="https://smart-petition.preview.emergentagent.com"):
         self.base_url = base_url
         self.api_base = f"{base_url}/api"
         self.tests_run = 0
