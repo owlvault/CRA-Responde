@@ -648,7 +648,24 @@ async def root():
 
 @api_router.get("/health")
 async def health_check():
-    return {"status": "healthy", "timestamp": datetime.now(timezone.utc).isoformat()}
+    """Health check endpoint with database verification"""
+    health_status = {
+        "status": "healthy",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "database": "unknown",
+        "auth": "enabled",
+        "version": "3.2.0"
+    }
+    
+    # Check database connection
+    try:
+        await db.command("ping")
+        health_status["database"] = "connected"
+    except Exception as e:
+        health_status["database"] = f"error: {str(e)}"
+        health_status["status"] = "degraded"
+    
+    return health_status
 
 # ============== AUTHENTICATION ENDPOINTS ==============
 
