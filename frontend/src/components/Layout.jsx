@@ -217,8 +217,9 @@ export const Layout = () => {
         {/* Header */}
         <header className="glass-header sticky top-0 z-30 h-16 flex items-center justify-between px-6">
           <div className="flex-1" />
-          {/* User badge in header for quick reference */}
-          <div className="flex items-center gap-2">
+          {/* Notifications and User badge in header */}
+          <div className="flex items-center gap-3">
+            <NotificationsPopover />
             {isAdmin ? (
               <Badge variant="outline" className="text-xs">
                 <Shield className="h-3 w-3 mr-1" />
