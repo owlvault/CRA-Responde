@@ -1480,11 +1480,12 @@ async def start_iteration():
             continue
         
         # Generate with AI
-        context = get_relevant_context(petition['question'])
+        context, has_relevant_data, relevance_score = get_relevant_context(petition['question'])
         result = await generate_response_with_gemini(
             petition['question'],
             context,
-            approved_examples
+            approved_examples,
+            has_relevant_data=has_relevant_data
         )
         
         # Calculate cost
@@ -1496,6 +1497,9 @@ async def start_iteration():
         total_tokens_in += result['tokens_input']
         total_tokens_out += result['tokens_output']
         
+        # Track if no training data
+        no_data_flag = result.get('no_training_data', False)
+        
         # Update petition
         await db.petitions.update_one(
             {"id": pet_id},
@@ -1504,11 +1508,16 @@ async def start_iteration():
                 "tokens_input": result['tokens_input'],
                 "tokens_output": result['tokens_output'],
                 "cost": round(cost, 6),
-                "iteration_generated": new_iteration_num
+                "iteration_generated": new_iteration_num,
+                "no_training_data": no_data_flag,
+                "relevance_score": round(relevance_score, 3)
             }}
         )
     
-    # Update iteration
+    # Generate report of questions without training data
+    no_data_report = await generate_no_data_report(new_iteration_num)
+    
+    # Update iteration with no-data report
     await db.iterations.update_one(
         {"id": iteration.id},
         {"$set": {
@@ -1517,7 +1526,8 @@ async def start_iteration():
             "total_cost": round(total_cost, 4),
             "total_tokens_input": total_tokens_in,
             "total_tokens_output": total_tokens_out,
-            "completed_at": datetime.now(timezone.utc).isoformat()
+            "completed_at": datetime.now(timezone.utc).isoformat(),
+            "questions_without_data": no_data_report.get('count', 0)
         }}
     )
     
