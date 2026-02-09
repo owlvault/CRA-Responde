@@ -3013,7 +3013,7 @@ async def startup_event():
     logger.info("Starting SABIA API...")
     
     # Ensure default admin user exists
-    await ensure_default_admin()
+    await create_default_admin()
     
     # Reload knowledge base from MongoDB into ChromaDB
     chunks_loaded = await reload_knowledge_base_from_mongodb()
