@@ -3104,7 +3104,7 @@ async def reload_knowledge_base_from_mongodb():
     """
     Reload all document chunks from MongoDB into ChromaDB.
     This is necessary because ChromaDB runs in-memory and loses data on restart.
-    Also extracts text from raw PDF content if needed.
+    Uses the 'chunks' collection for direct reload.
     """
     global knowledge_base_loaded
     
@@ -3116,7 +3116,42 @@ async def reload_knowledge_base_from_mongodb():
             knowledge_base_loaded = True
             return current_count
         
-        # Get all documents from MongoDB
+        # First try to load from the chunks collection (new format)
+        chunks_count = await db.chunks.count_documents({})
+        
+        if chunks_count > 0:
+            # Load from chunks collection
+            logger.info(f"Loading {chunks_count} chunks from MongoDB chunks collection...")
+            
+            batch_size = 500
+            skip = 0
+            total_loaded = 0
+            
+            while True:
+                chunks = await db.chunks.find({}, {"_id": 0}).skip(skip).limit(batch_size).to_list(batch_size)
+                
+                if not chunks:
+                    break
+                
+                ids = [c['id'] for c in chunks]
+                documents = [c['content'] for c in chunks]
+                metadatas = [{"doc_id": c['doc_id'], "doc_type": c.get('doc_type', 'unknown'), "chunk_index": c.get('chunk_index', 0), "filename": c.get('filename', 'unknown')} for c in chunks]
+                
+                knowledge_collection.add(
+                    documents=documents,
+                    ids=ids,
+                    metadatas=metadatas
+                )
+                
+                total_loaded += len(chunks)
+                skip += batch_size
+                logger.info(f"Loaded {total_loaded}/{chunks_count} chunks...")
+            
+            knowledge_base_loaded = True
+            logger.info(f"Knowledge base reload complete: {total_loaded} chunks from chunks collection")
+            return total_loaded
+        
+        # Fallback: try to load from documents collection (legacy format)
         documents = await db.documents.find({}, {"_id": 0}).to_list(1000)
         
         if not documents:
@@ -3126,6 +3161,7 @@ async def reload_knowledge_base_from_mongodb():
         
         total_chunks_loaded = 0
         chunk_size = 1500
+        overlap = 200
         overlap = 200
         
         for doc in documents:
