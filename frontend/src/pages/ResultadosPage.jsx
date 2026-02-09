@@ -99,6 +99,11 @@ export const ResultadosPage = () => {
     toast.success("Generando archivo final con respuestas y calificaciones...");
   };
 
+  const handleDownloadNoDataReport = () => {
+    window.open(getNoDataSummaryDownloadUrl(), '_blank');
+    toast.success("Generando reporte de preguntas sin datos de entrenamiento...");
+  };
+
   const handleGenerateFailureReport = async () => {
     try {
       const response = await generateFailureReport();
@@ -127,7 +132,7 @@ export const ResultadosPage = () => {
             Visualice y exporte las respuestas generadas
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <Button variant="outline" onClick={handleDownloadTechnicalLog} data-testid="technical-log-btn">
             <FileCode className="h-4 w-4 mr-2" />
             Log Técnico
@@ -135,6 +140,10 @@ export const ResultadosPage = () => {
           <Button variant="outline" onClick={handleGenerateFailureReport} data-testid="failure-report-btn">
             <FileWarning className="h-4 w-4 mr-2" />
             Reporte de Fallas
+          </Button>
+          <Button variant="outline" onClick={handleDownloadNoDataReport} data-testid="no-data-report-btn">
+            <FileQuestion className="h-4 w-4 mr-2" />
+            Sin Datos
           </Button>
           <Button variant="outline" onClick={handleExportAll} data-testid="export-all-btn">
             <Download className="h-4 w-4 mr-2" />
