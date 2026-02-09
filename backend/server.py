@@ -59,15 +59,18 @@ mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# ChromaDB for RAG
+# ChromaDB for RAG (in-memory, needs to be reloaded on startup)
 chroma_client = chromadb.Client(Settings(anonymized_telemetry=False))
 try:
     knowledge_collection = chroma_client.get_or_create_collection(
         name="knowledge_base",
-        metadata={"description": "Base de conocimiento para SIRP-Aseo"}
+        metadata={"description": "Base de conocimiento para SABIA"}
     )
 except:
     knowledge_collection = chroma_client.create_collection(name="knowledge_base")
+
+# Flag to track if knowledge base has been loaded
+knowledge_base_loaded = False
 
 # Emergent LLM Key
 EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY', '')
