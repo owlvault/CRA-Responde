@@ -383,8 +383,9 @@ async def select_model_for_question(question: str, cluster_quality: float = None
 async def generate_response_with_gemini(question: str, context: str, examples: List[Dict], use_pro: bool = False, has_relevant_data: bool = True) -> Dict:
     """Generate response using Gemini via emergentintegrations"""
     
-    # If no relevant data found, return standard response
-    if not has_relevant_data or not context or len(context.strip()) < 50:
+    # Only return "Sin Datos" if there's truly no context at all
+    if not context or len(context.strip()) < 30:
+        logger.warning(f"No context available for question: {question[:100]}...")
         return {
             "response": "Sin Datos de entrenamiento",
             "tokens_input": 0,
@@ -414,16 +415,17 @@ ESTRUCTURA DE RESPUESTA:
 4. CIERRE: Concluye de manera cortés indicando que queda atento a cualquier aclaración.
 
 REGLAS IMPORTANTES:
-1. Solo usa información del contexto proporcionado.
-2. Si la información NO está claramente en el contexto, responde EXACTAMENTE: "Sin Datos de entrenamiento"
-3. NO inventes ni supongas información que no esté explícita en el contexto.
+1. Usa PRINCIPALMENTE información del contexto proporcionado.
+2. Si la pregunta es sobre información MUY específica (números exactos, fechas, nombres de personas) que NO está en el contexto, indica que esa información específica no está disponible, pero proporciona la información relacionada que SÍ está en el contexto.
+3. NO inventes datos numéricos, fechas específicas o nombres que no estén en el contexto.
 4. Usa un lenguaje técnico pero accesible al ciudadano.
 5. Cita las referencias normativas cuando sea pertinente (Resolución CRA, Decreto, etc.).
 6. Estructura tu respuesta con párrafos claros.
 7. Sé empático con la situación del peticionario.
 
-IMPORTANTE: Si no encuentras información específica para responder la pregunta en el contexto proporcionado, 
-tu respuesta DEBE ser únicamente: "Sin Datos de entrenamiento" (sin agregar nada más)."""
+IMPORTANTE: 
+- Si puedes responder parcialmente con el contexto disponible, HAZLO y menciona qué información adicional no está disponible.
+- Solo responde "Sin Datos de entrenamiento" si el contexto NO tiene ABSOLUTAMENTE NADA relacionado con la pregunta."""
 
         model_name = "gemini-2.5-flash"
         
@@ -440,17 +442,17 @@ tu respuesta DEBE ser únicamente: "Sin Datos de entrenamiento" (sin agregar nad
 ### PETICIÓN CIUDADANA A RESPONDER:
 {question}
 
-### RESPUESTA FORMAL (Si no hay información en el contexto, responde SOLO "Sin Datos de entrenamiento"):"""
+### RESPUESTA FORMAL:"""
         
         user_message = UserMessage(text=prompt)
         response = await chat.send_message(user_message)
         
-        # Check if response indicates no data
+        # Check if response indicates no data - be more strict about this detection
         response_lower = response.lower().strip()
         no_training_data = (
-            "sin datos de entrenamiento" in response_lower or
             response_lower == "sin datos de entrenamiento" or
-            len(response.strip()) < 30
+            response_lower.startswith("sin datos de entrenamiento.") or
+            (len(response.strip()) < 50 and "sin datos" in response_lower)
         )
         
         # If the model says there's no data, standardize the response
