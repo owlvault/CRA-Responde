@@ -5,13 +5,22 @@
 
 ## Arquitectura
 - **Frontend**: React + Shadcn/UI + Recharts + Tailwind CSS
-- **Backend**: FastAPI + Python
-- **Base de Datos**: MongoDB (peticiones, configuración, iteraciones, usuarios, notificaciones)
-- **Vector Store**: ChromaDB local (RAG)
+- **Backend**: FastAPI + Python (estructura modular en progreso)
+- **Base de Datos**: MongoDB (peticiones, configuración, iteraciones, usuarios, notificaciones, chunks)
+- **Vector Store**: ChromaDB local (RAG) - en memoria, recarga desde MongoDB
 - **LLM**: Gemini 2.5 Flash via Emergent LLM Key
 - **PDF Processing**: PyMuPDF (fitz) para extracción de alta calidad
 - **Autenticación**: JWT con bcrypt
-- **Offline**: Service Worker + IndexedDB
+
+## Estructura Backend Modular
+```
+backend/
+├── server.py           # Servidor principal
+├── models/             # Modelos Pydantic
+├── services/           # Servicios (RAG, clustering)
+├── utils/              # Utilidades (auth, database)
+└── routes/             # (Pendiente) Endpoints por dominio
+```
 
 ## User Personas
 1. **Administradores**: Acceso completo - configuran sistema, monitorean costos, gestionan usuarios
