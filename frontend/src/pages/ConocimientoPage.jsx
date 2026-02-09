@@ -58,15 +58,34 @@ export const ConocimientoPage = () => {
   const [dragActive, setDragActive] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadResults, setUploadResults] = useState(null);
+  const [docStatus, setDocStatus] = useState(null);
+  const [clearingDocs, setClearingDocs] = useState(false);
 
   const fetchDocuments = async () => {
     try {
-      const response = await getDocuments();
-      setDocuments(response.data);
+      const [docsResponse, statusResponse] = await Promise.all([
+        getDocuments(),
+        getDocumentsStatus()
+      ]);
+      setDocuments(docsResponse.data);
+      setDocStatus(statusResponse.data);
     } catch (error) {
       toast.error("Error al cargar documentos");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleClearAllDocuments = async () => {
+    setClearingDocs(true);
+    try {
+      await clearAllDocuments();
+      toast.success("Todos los documentos han sido eliminados");
+      fetchDocuments();
+    } catch (error) {
+      toast.error("Error al eliminar documentos");
+    } finally {
+      setClearingDocs(false);
     }
   };
 
