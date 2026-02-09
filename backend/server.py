@@ -2926,7 +2926,7 @@ async def auto_assign_iteration_petitions(
                 # Send email notification
                 await send_email_notification(
                     email=validator['email'],
-                    subject=f"SIRP-Aseo: {len(petition_ids)} nuevas peticiones asignadas",
+                    subject=f"SABIA: {len(petition_ids)} nuevas peticiones asignadas",
                     body=f"""Hola {validator['name']},
 
 Se te han asignado {len(petition_ids)} peticiones de la iteración {iteration_number} para validar.
@@ -2934,13 +2934,142 @@ Se te han asignado {len(petition_ids)} peticiones de la iteración {iteration_nu
 Por favor ingresa al sistema para revisar y calificar las respuestas.
 
 Saludos,
-Sistema SIRP-Aseo"""
+Sistema SABIA"""
                 )
     
     return {
         "message": f"{total_assigned} peticiones asignadas a {len(validators)} validadores",
         "assignments": {v['name']: len(assignments[v['id']]) for v in validators}
     }
+
+
+@api_router.post("/admin/reprocess-documents")
+async def reprocess_documents_with_extraction(current_admin: Dict = Depends(get_current_admin)):
+    """
+    Re-process all documents in MongoDB to extract text from PDFs.
+    This is necessary when documents were stored with raw binary content.
+    """
+    global knowledge_base_loaded
+    
+    try:
+        documents = await db.documents.find({}, {"_id": 0}).to_list(1000)
+        
+        if not documents:
+            return {"message": "No documents to reprocess", "processed": 0}
+        
+        # Clear ChromaDB collection
+        try:
+            chroma_client.delete_collection("knowledge_base")
+        except:
+            pass
+        
+        global knowledge_collection
+        knowledge_collection = chroma_client.create_collection(
+            name="knowledge_base",
+            metadata={"description": "Base de conocimiento para SABIA"}
+        )
+        
+        total_chunks_created = 0
+        processed_docs = []
+        errors = []
+        
+        for doc in documents:
+            try:
+                doc_id = doc.get('id', str(uuid.uuid4()))
+                content = doc.get('content', '')
+                filename = doc.get('name', 'unknown')
+                doc_type = doc.get('doc_type', 'unknown')
+                
+                # Check if content is raw PDF
+                if content.startswith('%PDF') or content.startswith('PK'):
+                    # Try to extract text using PyMuPDF
+                    try:
+                        content_bytes = content.encode('latin-1', errors='ignore')
+                        extracted_text = extract_text_from_pdf(content_bytes)
+                        
+                        if extracted_text and len(extracted_text.strip()) > 100:
+                            content = extracted_text
+                            logger.info(f"Extracted {len(content)} chars from PDF: {filename}")
+                        else:
+                            logger.warning(f"Failed to extract meaningful text from: {filename}")
+                            errors.append({"filename": filename, "error": "No text extracted from PDF"})
+                            continue
+                    except Exception as extract_err:
+                        logger.error(f"Error extracting text from {filename}: {extract_err}")
+                        errors.append({"filename": filename, "error": str(extract_err)})
+                        continue
+                
+                if not content or len(content.strip()) < 50:
+                    errors.append({"filename": filename, "error": "No valid content"})
+                    continue
+                
+                # Create chunks
+                chunk_size = 1500
+                overlap = 200
+                paragraphs = content.split('\n\n')
+                chunks = []
+                current_chunk = ""
+                
+                for para in paragraphs:
+                    if len(current_chunk) + len(para) < chunk_size:
+                        current_chunk += para + "\n\n"
+                    else:
+                        if len(current_chunk.strip()) > 50:
+                            chunks.append(current_chunk.strip())
+                        current_chunk = para + "\n\n"
+                
+                if len(current_chunk.strip()) > 50:
+                    chunks.append(current_chunk.strip())
+                
+                if not chunks:
+                    for i in range(0, len(content), chunk_size - overlap):
+                        chunk = content[i:i + chunk_size]
+                        if len(chunk.strip()) > 50:
+                            chunks.append(chunk)
+                
+                if chunks:
+                    # Add to ChromaDB
+                    ids = [f"{doc_id}_chunk_{i}" for i in range(len(chunks))]
+                    metadatas = [{"doc_id": doc_id, "doc_type": doc_type, "chunk_index": i, "filename": filename} for i in range(len(chunks))]
+                    
+                    batch_size = 500
+                    for batch_start in range(0, len(chunks), batch_size):
+                        batch_end = min(batch_start + batch_size, len(chunks))
+                        knowledge_collection.add(
+                            documents=chunks[batch_start:batch_end],
+                            ids=ids[batch_start:batch_end],
+                            metadatas=metadatas[batch_start:batch_end]
+                        )
+                    
+                    total_chunks_created += len(chunks)
+                    processed_docs.append({
+                        "filename": filename,
+                        "chunks_created": len(chunks),
+                        "content_length": len(content)
+                    })
+                    
+                    # Update MongoDB with extracted text
+                    await db.documents.update_one(
+                        {"id": doc_id},
+                        {"$set": {"content": content[:10000], "chunks_count": len(chunks), "reprocessed": True}}
+                    )
+                    
+            except Exception as doc_err:
+                logger.error(f"Error processing {doc.get('name', 'unknown')}: {doc_err}")
+                errors.append({"filename": doc.get('name', 'unknown'), "error": str(doc_err)})
+        
+        knowledge_base_loaded = True
+        
+        return {
+            "message": f"Reprocessed {len(processed_docs)} documents, created {total_chunks_created} chunks",
+            "processed_documents": processed_docs,
+            "errors": errors,
+            "total_chunks": knowledge_collection.count()
+        }
+        
+    except Exception as e:
+        logger.error(f"Error reprocessing documents: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 # Include router
 app.include_router(api_router)
