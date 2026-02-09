@@ -1340,14 +1340,29 @@ async def upload_multiple_documents(files: List[UploadFile] = File(...), doc_typ
             doc = DocumentModel(
                 name=file.filename,
                 doc_type=doc_type,
-                content=text_content[:10000],  # Store first 10k chars only
+                content=text_content[:10000],  # Store first 10k chars for preview
                 chunks_count=len(chunks)
             )
             
-            # Save to MongoDB
+            # Save document metadata to MongoDB
             doc_dict = doc.model_dump()
             doc_dict['created_at'] = doc_dict['created_at'].isoformat()
             await db.documents.insert_one(doc_dict)
+            
+            # Save chunks to MongoDB for persistence (ChromaDB is in-memory)
+            chunks_to_store = [
+                {
+                    "id": f"{doc.id}_chunk_{i}",
+                    "doc_id": doc.id,
+                    "doc_type": doc_type,
+                    "filename": file.filename,
+                    "chunk_index": i,
+                    "content": chunk
+                }
+                for i, chunk in enumerate(chunks)
+            ]
+            if chunks_to_store:
+                await db.chunks.insert_many(chunks_to_store)
             
             # Add to ChromaDB
             ids = [f"{doc.id}_chunk_{i}" for i in range(len(chunks))]
