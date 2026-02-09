@@ -40,6 +40,7 @@ import {
   FileWarning,
   FileCode,
   AlertTriangle,
+  FileQuestion,
 } from "lucide-react";
 
 export const ResultadosPage = () => {
