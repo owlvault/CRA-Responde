@@ -293,7 +293,7 @@ async def create_default_admin():
     count = await db.users.count_documents({})
     if count == 0:
         admin = UserModel(
-            email="admin@sirp-aseo.com",
+            email="admin@sabia.com",
             name="Administrador",
             role=UserRole.ADMIN,
             hashed_password=get_password_hash("admin123")
@@ -301,7 +301,7 @@ async def create_default_admin():
         doc = admin.model_dump()
         doc['created_at'] = doc['created_at'].isoformat()
         await db.users.insert_one(doc)
-        logger.info("Default admin user created: admin@sirp-aseo.com / admin123")
+        logger.info("Default admin user created: admin@sabia.com / admin123")
 
 async def get_config() -> ConfigModel:
     doc = await db.config.find_one({"id": "main_config"}, {"_id": 0})
