@@ -605,10 +605,18 @@ def get_relevant_context(question: str, n_results: int = 5) -> tuple:
     Retrieve relevant context from ChromaDB.
     Returns tuple of (context_text, has_relevant_data, relevance_score)
     """
+    global knowledge_base_loaded
+    
     try:
+        # Check if knowledge base is empty
+        collection_count = knowledge_collection.count()
+        if collection_count == 0:
+            logger.warning("Knowledge base is empty - no documents loaded")
+            return ("", False, 0.0)
+        
         results = knowledge_collection.query(
             query_texts=[question],
-            n_results=n_results,
+            n_results=min(n_results, collection_count),  # Don't request more than available
             include=['documents', 'distances']
         )
         
@@ -617,19 +625,28 @@ def get_relevant_context(question: str, n_results: int = 5) -> tuple:
             distances = results.get('distances', [[]])[0] if results.get('distances') else []
             
             # Calculate average relevance (lower distance = more relevant)
-            # ChromaDB uses L2 distance, so smaller values mean more similar
-            avg_distance = sum(distances) / len(distances) if distances else 1.0
+            # ChromaDB uses L2 distance with default embeddings
+            avg_distance = sum(distances) / len(distances) if distances else 2.0
+            min_distance = min(distances) if distances else 2.0
             
-            # If average distance is too high (> 1.5), context is likely not relevant
-            # This threshold may need tuning based on your data
-            has_relevant_data = avg_distance < 1.5 and len(documents) > 0
+            # More permissive threshold: 
+            # - avg_distance < 2.0 means at least some documents are somewhat related
+            # - OR min_distance < 1.3 means at least one document is fairly relevant
+            # These thresholds are more appropriate for legal/regulatory text
+            has_relevant_data = (avg_distance < 2.0 or min_distance < 1.3) and len(documents) > 0
+            
+            # Log distances for debugging
+            logger.info(f"Query distances - avg: {avg_distance:.3f}, min: {min_distance:.3f}, has_data: {has_relevant_data}")
             
             # Check if documents have meaningful content
             combined_text = "\n\n---\n\n".join(documents)
             if len(combined_text.strip()) < 50:
                 has_relevant_data = False
             
-            return (combined_text, has_relevant_data, 1.0 - min(avg_distance, 2.0) / 2.0)
+            # Calculate relevance score (0-1, higher is better)
+            relevance_score = max(0.0, 1.0 - min(avg_distance, 2.0) / 2.0)
+            
+            return (combined_text, has_relevant_data, relevance_score)
         
         return ("", False, 0.0)
     except Exception as e:
