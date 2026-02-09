@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { getDocuments, uploadMultipleDocuments, deleteDocument } from "@/lib/api";
+import { getDocuments, uploadMultipleDocuments, deleteDocument, getDocumentsStatus, clearAllDocuments } from "@/lib/api";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   Select,
   SelectContent,
@@ -39,6 +40,7 @@ import {
   CheckCircle2,
   XCircle,
   File,
+  AlertTriangle,
 } from "lucide-react";
 
 const docTypeConfig = {
