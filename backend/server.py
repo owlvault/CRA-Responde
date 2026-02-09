@@ -2105,6 +2105,43 @@ async def get_quality_metrics():
         }
     }
 
+class TestRAGRequest(BaseModel):
+    question: str
+
+@api_router.post("/test-rag")
+async def test_rag_query(request: TestRAGRequest):
+    """
+    Test endpoint to verify RAG retrieval and response generation.
+    For debugging purposes - verifies that documents are being retrieved correctly.
+    """
+    question = request.question
+    
+    # Get context from ChromaDB
+    context, has_relevant_data, relevance_score = get_relevant_context(question, n_results=5)
+    
+    # Get approved examples
+    examples = await get_approved_examples()
+    
+    # Generate response
+    result = await generate_response_with_gemini(
+        question=question,
+        context=context,
+        examples=examples,
+        has_relevant_data=has_relevant_data
+    )
+    
+    return {
+        "question": question,
+        "has_relevant_data": has_relevant_data,
+        "relevance_score": round(relevance_score, 3),
+        "context_length": len(context),
+        "context_preview": context[:1000] + "..." if len(context) > 1000 else context,
+        "response": result.get("response"),
+        "model_used": result.get("model_used"),
+        "no_training_data": result.get("no_training_data", False),
+        "knowledge_base_count": knowledge_collection.count()
+    }
+
 @api_router.post("/evaluate-response")
 async def evaluate_response_with_ai(petition_id: str):
     """Evaluate a response using AI Judge model (ai_score)"""
