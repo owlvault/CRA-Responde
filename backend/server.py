@@ -569,19 +569,41 @@ def select_representative_samples(petitions: List[Dict], cluster_info: Dict, sam
     
     return selected_ids[:sample_size]
 
-def get_relevant_context(question: str, n_results: int = 5) -> str:
-    """Retrieve relevant context from ChromaDB"""
+def get_relevant_context(question: str, n_results: int = 5) -> tuple:
+    """
+    Retrieve relevant context from ChromaDB.
+    Returns tuple of (context_text, has_relevant_data, relevance_score)
+    """
     try:
         results = knowledge_collection.query(
             query_texts=[question],
-            n_results=n_results
+            n_results=n_results,
+            include=['documents', 'distances']
         )
-        if results and results['documents']:
-            return "\n\n---\n\n".join(results['documents'][0])
-        return "No se encontró contexto relevante en la base de conocimiento."
+        
+        if results and results['documents'] and results['documents'][0]:
+            documents = results['documents'][0]
+            distances = results.get('distances', [[]])[0] if results.get('distances') else []
+            
+            # Calculate average relevance (lower distance = more relevant)
+            # ChromaDB uses L2 distance, so smaller values mean more similar
+            avg_distance = sum(distances) / len(distances) if distances else 1.0
+            
+            # If average distance is too high (> 1.5), context is likely not relevant
+            # This threshold may need tuning based on your data
+            has_relevant_data = avg_distance < 1.5 and len(documents) > 0
+            
+            # Check if documents have meaningful content
+            combined_text = "\n\n---\n\n".join(documents)
+            if len(combined_text.strip()) < 50:
+                has_relevant_data = False
+            
+            return (combined_text, has_relevant_data, 1.0 - min(avg_distance, 2.0) / 2.0)
+        
+        return ("", False, 0.0)
     except Exception as e:
         logger.error(f"Error retrieving context: {e}")
-        return "Error al recuperar contexto."
+        return ("", False, 0.0)
 
 async def get_approved_examples() -> List[Dict]:
     """Get approved examples for few-shot learning"""
