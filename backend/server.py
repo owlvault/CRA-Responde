@@ -1287,10 +1287,13 @@ async def upload_multiple_documents(files: List[UploadFile] = File(...), doc_typ
             if filename_lower.endswith('.pdf'):
                 # Use PyMuPDF for high-quality PDF extraction
                 text_content = extract_text_from_pdf(content)
-                if not text_content:
-                    # Fallback to basic extraction
-                    text_content = content.decode('latin-1', errors='ignore')
-                    text_content = ''.join(char for char in text_content if char.isprintable() or char in '\n\r\t')
+                if not text_content or len(text_content.strip()) < 100:
+                    # PDF extraction failed - don't store garbage
+                    errors.append({
+                        "filename": file.filename, 
+                        "error": "No se pudo extraer texto del PDF. El archivo puede estar protegido, escaneado (imagen) o corrupto."
+                    })
+                    continue
             elif filename_lower.endswith(('.docx', '.doc')):
                 # For Word documents - basic extraction
                 text_content = content.decode('utf-8', errors='ignore')
