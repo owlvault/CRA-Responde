@@ -1792,6 +1792,174 @@ async def export_final_results():
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     )
 
+# ============== NO TRAINING DATA REPORT ==============
+
+async def generate_no_data_report(iteration_number: int) -> Dict:
+    """
+    Generate report of unique questions that couldn't be answered due to lack of training data.
+    Called automatically at the end of each iteration.
+    """
+    # Find all questions without training data for this iteration
+    no_data_petitions = await db.petitions.find(
+        {
+            "iteration_generated": iteration_number,
+            "$or": [
+                {"no_training_data": True},
+                {"response": "Sin Datos de entrenamiento"}
+            ]
+        },
+        {"_id": 0, "id": 1, "question": 1, "question_hash": 1}
+    ).to_list(10000)
+    
+    # Get unique questions (by hash to avoid duplicates)
+    unique_questions = {}
+    for p in no_data_petitions:
+        q_hash = p.get('question_hash', hashlib.md5(p['question'].encode()).hexdigest())
+        if q_hash not in unique_questions:
+            unique_questions[q_hash] = {
+                "question": p['question'],
+                "hash": q_hash,
+                "count": 1
+            }
+        else:
+            unique_questions[q_hash]['count'] += 1
+    
+    unique_list = list(unique_questions.values())
+    
+    # Save report to database
+    report_doc = {
+        "id": str(uuid.uuid4()),
+        "iteration_number": iteration_number,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "total_without_data": len(no_data_petitions),
+        "unique_questions_count": len(unique_list),
+        "questions": unique_list
+    }
+    
+    await db.no_data_reports.insert_one(report_doc)
+    
+    # Generate Excel file
+    if unique_list:
+        df = pd.DataFrame([{
+            "pregunta": q['question'],
+            "frecuencia": q['count']
+        } for q in unique_list])
+        
+        output_path = DATA_OUTPUT_DIR / f"preguntas_sin_datos_iter_{iteration_number}.xlsx"
+        df.to_excel(output_path, index=False)
+        
+        logger.info(f"Generated no-data report for iteration {iteration_number}: {len(unique_list)} unique questions")
+    
+    return {
+        "count": len(unique_list),
+        "total": len(no_data_petitions),
+        "report_id": report_doc['id']
+    }
+
+@api_router.get("/reports/no-data/{iteration_number}")
+async def get_no_data_report(iteration_number: int):
+    """Get the report of questions without training data for a specific iteration"""
+    report = await db.no_data_reports.find_one(
+        {"iteration_number": iteration_number},
+        {"_id": 0}
+    )
+    
+    if not report:
+        # Generate it if not exists
+        report_result = await generate_no_data_report(iteration_number)
+        report = await db.no_data_reports.find_one(
+            {"iteration_number": iteration_number},
+            {"_id": 0}
+        )
+    
+    if not report:
+        raise HTTPException(status_code=404, detail="No hay reporte disponible para esta iteración")
+    
+    return report
+
+@api_router.get("/reports/no-data/{iteration_number}/download")
+async def download_no_data_report(iteration_number: int):
+    """Download Excel report of questions without training data"""
+    # Check if file exists
+    output_path = DATA_OUTPUT_DIR / f"preguntas_sin_datos_iter_{iteration_number}.xlsx"
+    
+    if not output_path.exists():
+        # Generate report first
+        await generate_no_data_report(iteration_number)
+    
+    if not output_path.exists():
+        # Still doesn't exist - no questions without data
+        raise HTTPException(status_code=404, detail="No hay preguntas sin datos de entrenamiento en esta iteración")
+    
+    return FileResponse(
+        path=str(output_path),
+        filename=f"preguntas_sin_datos_iteracion_{iteration_number}.xlsx",
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+
+@api_router.get("/reports/no-data-summary")
+async def get_all_no_data_summary():
+    """Get summary of all questions without training data across all iterations"""
+    # Get all unique questions that have no training data
+    no_data_petitions = await db.petitions.find(
+        {
+            "$or": [
+                {"no_training_data": True},
+                {"response": "Sin Datos de entrenamiento"}
+            ]
+        },
+        {"_id": 0, "question": 1, "question_hash": 1, "iteration_generated": 1}
+    ).to_list(100000)
+    
+    # Aggregate unique questions
+    unique_questions = {}
+    for p in no_data_petitions:
+        q_hash = p.get('question_hash', hashlib.md5(p['question'].encode()).hexdigest())
+        if q_hash not in unique_questions:
+            unique_questions[q_hash] = {
+                "question": p['question'],
+                "count": 1,
+                "iterations": [p.get('iteration_generated', 0)]
+            }
+        else:
+            unique_questions[q_hash]['count'] += 1
+            if p.get('iteration_generated') not in unique_questions[q_hash]['iterations']:
+                unique_questions[q_hash]['iterations'].append(p.get('iteration_generated', 0))
+    
+    # Sort by frequency
+    sorted_questions = sorted(unique_questions.values(), key=lambda x: x['count'], reverse=True)
+    
+    return {
+        "total_without_data": len(no_data_petitions),
+        "unique_questions_count": len(sorted_questions),
+        "top_questions": sorted_questions[:50],  # Top 50 most frequent
+        "questions": sorted_questions
+    }
+
+@api_router.get("/reports/no-data-summary/download")
+async def download_all_no_data_report():
+    """Download Excel report of ALL unique questions without training data"""
+    summary = await get_all_no_data_summary()
+    
+    if not summary['questions']:
+        raise HTTPException(status_code=404, detail="No hay preguntas sin datos de entrenamiento")
+    
+    df = pd.DataFrame([{
+        "pregunta": q['question'],
+        "frecuencia": q['count'],
+        "iteraciones": ", ".join(map(str, q['iterations']))
+    } for q in summary['questions']])
+    
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    output_path = DATA_OUTPUT_DIR / f"todas_preguntas_sin_datos_{timestamp}.xlsx"
+    df.to_excel(output_path, index=False)
+    
+    return FileResponse(
+        path=str(output_path),
+        filename=f"preguntas_sin_datos_todas_{timestamp}.xlsx",
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+
 # --- Statistics ---
 @api_router.get("/stats", response_model=StatsResponse)
 async def get_statistics():
