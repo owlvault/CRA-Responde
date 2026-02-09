@@ -145,5 +145,9 @@ export const evaluateBatch = (iterationId) => api.post(`/evaluate-batch?iteratio
 // ============== REPORTS ==============
 export const generateFailureReport = () => api.get('/generate-failure-report');
 export const getTechnicalLogUrl = () => `${API_BASE}/generate-technical-log`;
+export const getNoDataReport = (iterationNumber) => api.get(`/reports/no-data/${iterationNumber}`);
+export const getNoDataReportDownloadUrl = (iterationNumber) => `${API_BASE}/reports/no-data/${iterationNumber}/download`;
+export const getNoDataSummary = () => api.get('/reports/no-data-summary');
+export const getNoDataSummaryDownloadUrl = () => `${API_BASE}/reports/no-data-summary/download`;
 
 export default api;
