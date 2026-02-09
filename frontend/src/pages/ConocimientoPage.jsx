@@ -210,6 +210,68 @@ export const ConocimientoPage = () => {
 
   return (
     <div className="space-y-6" data-testid="conocimiento-page">
+      {/* Alert for corrupted documents */}
+      {docStatus?.needs_reupload && (
+        <Alert variant="destructive" className="border-orange-500 bg-orange-50">
+          <AlertTriangle className="h-5 w-5 text-orange-600" />
+          <AlertTitle className="text-orange-800">Documentos requieren re-carga</AlertTitle>
+          <AlertDescription className="text-orange-700">
+            <p className="mb-2">
+              Se detectaron {docStatus.corrupted_documents?.length || 0} documentos con contenido 
+              que no pudo ser procesado correctamente. El motor de respuestas no funcionará 
+              correctamente hasta que se vuelvan a cargar los documentos.
+            </p>
+            <p className="mb-3 text-sm">
+              <strong>Solución:</strong> Elimine todos los documentos actuales y vuelva a subir 
+              los archivos PDF originales.
+            </p>
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button variant="outline" size="sm" className="border-orange-600 text-orange-700 hover:bg-orange-100">
+                  <Trash2 className="h-4 w-4 mr-2" />
+                  Limpiar y volver a cargar
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>¿Eliminar todos los documentos?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Esta acción eliminará todos los documentos actuales de la base de conocimiento.
+                    Después deberá volver a subir los archivos PDF originales para que el sistema 
+                    funcione correctamente.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                  <AlertDialogAction onClick={handleClearAllDocuments} disabled={clearingDocs}>
+                    {clearingDocs ? "Eliminando..." : "Eliminar todo"}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {/* Knowledge base status */}
+      {docStatus && !docStatus.needs_reupload && (
+        <Alert className={docStatus.status === 'healthy' ? 'border-green-500 bg-green-50' : 'border-yellow-500 bg-yellow-50'}>
+          {docStatus.status === 'healthy' ? (
+            <CheckCircle2 className="h-5 w-5 text-green-600" />
+          ) : (
+            <AlertCircle className="h-5 w-5 text-yellow-600" />
+          )}
+          <AlertTitle className={docStatus.status === 'healthy' ? 'text-green-800' : 'text-yellow-800'}>
+            {docStatus.status === 'healthy' ? 'Base de conocimiento activa' : 'Base de conocimiento vacía'}
+          </AlertTitle>
+          <AlertDescription className={docStatus.status === 'healthy' ? 'text-green-700' : 'text-yellow-700'}>
+            {docStatus.status === 'healthy' 
+              ? `${docStatus.total_chunks_in_memory} fragmentos disponibles para el motor RAG.`
+              : 'Suba documentos para habilitar el motor de respuestas.'}
+          </AlertDescription>
+        </Alert>
+      )}
+
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
@@ -223,7 +285,7 @@ export const ConocimientoPage = () => {
         <div className="flex items-center gap-4">
           <div className="text-right">
             <p className="text-sm text-muted-foreground">Total indexado</p>
-            <p className="text-lg font-bold">{documents.length} docs · {totalChunks} fragmentos</p>
+            <p className="text-lg font-bold">{documents.length} docs · {docStatus?.total_chunks_in_memory || totalChunks} fragmentos</p>
           </div>
         </div>
       </div>
