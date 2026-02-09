@@ -1460,6 +1460,9 @@ async def delete_document(doc_id: str):
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Documento no encontrado")
     
+    # Remove chunks from MongoDB
+    await db.chunks.delete_many({"doc_id": doc_id})
+    
     # Remove from ChromaDB
     try:
         existing_ids = knowledge_collection.get(where={"doc_id": doc_id})
