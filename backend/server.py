@@ -478,8 +478,6 @@ tu respuesta DEBE ser únicamente: "Sin Datos de entrenamiento" (sin agregar nad
             "model_used": "error",
             "no_training_data": False
         }
-            "complexity_score": 0
-        }
 
 def cluster_questions_hdbscan(questions: List[str], min_cluster_size: int = 3, use_lite_mode: bool = False) -> Dict[str, Any]:
     """
