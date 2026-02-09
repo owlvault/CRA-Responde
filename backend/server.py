@@ -1405,6 +1405,55 @@ async def list_documents():
             doc['created_at'] = datetime.fromisoformat(doc['created_at'])
     return docs
 
+
+@api_router.get("/documents/status")
+async def get_documents_status():
+    """Get status of the knowledge base and documents"""
+    docs_count = await db.documents.count_documents({})
+    chunks_count = await db.chunks.count_documents({})
+    chromadb_count = knowledge_collection.count()
+    
+    # Check if documents have corrupted content
+    corrupted_docs = []
+    docs = await db.documents.find({}, {"_id": 0, "id": 1, "name": 1, "content": 1}).to_list(100)
+    for doc in docs:
+        content = doc.get('content', '')
+        if content.startswith('%PDF') or content.startswith('PK'):
+            corrupted_docs.append(doc.get('name', 'unknown'))
+    
+    return {
+        "total_documents": docs_count,
+        "total_chunks_in_db": chunks_count,
+        "total_chunks_in_memory": chromadb_count,
+        "corrupted_documents": corrupted_docs,
+        "needs_reupload": len(corrupted_docs) > 0 and chunks_count == 0,
+        "status": "healthy" if chromadb_count > 0 else "needs_documents"
+    }
+
+
+@api_router.delete("/documents/clear-all")
+async def clear_all_documents(current_admin: Dict = Depends(get_current_admin)):
+    """Clear all documents and chunks to allow fresh upload"""
+    global knowledge_collection
+    
+    # Clear MongoDB collections
+    await db.documents.delete_many({})
+    await db.chunks.delete_many({})
+    
+    # Clear ChromaDB
+    try:
+        chroma_client.delete_collection("knowledge_base")
+    except:
+        pass
+    
+    knowledge_collection = chroma_client.create_collection(
+        name="knowledge_base",
+        metadata={"description": "Base de conocimiento para SABIA"}
+    )
+    
+    return {"message": "Todos los documentos y chunks han sido eliminados. Puede volver a subir los documentos."}
+
+
 @api_router.delete("/documents/{doc_id}")
 async def delete_document(doc_id: str):
     result = await db.documents.delete_one({"id": doc_id})
