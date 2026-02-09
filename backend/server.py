@@ -3086,6 +3086,7 @@ async def reload_knowledge_base_from_mongodb():
     """
     Reload all document chunks from MongoDB into ChromaDB.
     This is necessary because ChromaDB runs in-memory and loses data on restart.
+    Also extracts text from raw PDF content if needed.
     """
     global knowledge_base_loaded
     
