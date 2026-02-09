@@ -78,6 +78,8 @@ export const uploadExcel = (file) => {
 
 // ============== DOCUMENTS ==============
 export const getDocuments = () => api.get('/documents');
+export const getDocumentsStatus = () => api.get('/documents/status');
+export const clearAllDocuments = () => api.delete('/documents/clear-all');
 export const uploadDocument = (file, docType) => {
   const formData = new FormData();
   formData.append('file', file);
