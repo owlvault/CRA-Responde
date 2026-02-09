@@ -2897,6 +2897,110 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+async def reload_knowledge_base_from_mongodb():
+    """
+    Reload all document chunks from MongoDB into ChromaDB.
+    This is necessary because ChromaDB runs in-memory and loses data on restart.
+    """
+    global knowledge_base_loaded
+    
+    try:
+        # Check if collection already has data
+        current_count = knowledge_collection.count()
+        if current_count > 0:
+            logger.info(f"Knowledge base already has {current_count} chunks, skipping reload")
+            knowledge_base_loaded = True
+            return current_count
+        
+        # Get all documents from MongoDB
+        documents = await db.documents.find({}, {"_id": 0}).to_list(1000)
+        
+        if not documents:
+            logger.warning("No documents found in MongoDB to reload")
+            knowledge_base_loaded = True
+            return 0
+        
+        total_chunks_loaded = 0
+        chunk_size = 1500
+        overlap = 200
+        
+        for doc in documents:
+            try:
+                doc_id = doc.get('id', str(uuid.uuid4()))
+                content = doc.get('content', '')
+                doc_type = doc.get('doc_type', 'unknown')
+                filename = doc.get('name', 'unknown')
+                
+                if not content or len(content.strip()) < 50:
+                    continue
+                
+                # Recreate chunks from content
+                paragraphs = content.split('\n\n')
+                chunks = []
+                current_chunk = ""
+                
+                for para in paragraphs:
+                    if len(current_chunk) + len(para) < chunk_size:
+                        current_chunk += para + "\n\n"
+                    else:
+                        if len(current_chunk.strip()) > 50:
+                            chunks.append(current_chunk.strip())
+                        current_chunk = para + "\n\n"
+                
+                if len(current_chunk.strip()) > 50:
+                    chunks.append(current_chunk.strip())
+                
+                # Fallback to character-based chunking
+                if len(chunks) == 0:
+                    for i in range(0, len(content), chunk_size - overlap):
+                        chunk = content[i:i + chunk_size]
+                        if len(chunk.strip()) > 50:
+                            chunks.append(chunk)
+                
+                if chunks:
+                    ids = [f"{doc_id}_chunk_{i}" for i in range(len(chunks))]
+                    metadatas = [{"doc_id": doc_id, "doc_type": doc_type, "chunk_index": i, "filename": filename} for i in range(len(chunks))]
+                    
+                    # Add in batches to avoid memory issues
+                    batch_size = 500
+                    for batch_start in range(0, len(chunks), batch_size):
+                        batch_end = min(batch_start + batch_size, len(chunks))
+                        knowledge_collection.add(
+                            documents=chunks[batch_start:batch_end],
+                            ids=ids[batch_start:batch_end],
+                            metadatas=metadatas[batch_start:batch_end]
+                        )
+                    
+                    total_chunks_loaded += len(chunks)
+                    logger.info(f"Reloaded document '{filename}': {len(chunks)} chunks")
+                    
+            except Exception as doc_error:
+                logger.error(f"Error reloading document {doc.get('name', 'unknown')}: {doc_error}")
+                continue
+        
+        knowledge_base_loaded = True
+        logger.info(f"Knowledge base reload complete: {total_chunks_loaded} chunks from {len(documents)} documents")
+        return total_chunks_loaded
+        
+    except Exception as e:
+        logger.error(f"Error reloading knowledge base: {e}")
+        knowledge_base_loaded = True  # Mark as loaded to prevent blocking
+        return 0
+
+
+@app.on_event("startup")
+async def startup_event():
+    """Initialize the application on startup"""
+    logger.info("Starting SABIA API...")
+    
+    # Ensure default admin user exists
+    await ensure_default_admin()
+    
+    # Reload knowledge base from MongoDB into ChromaDB
+    chunks_loaded = await reload_knowledge_base_from_mongodb()
+    logger.info(f"Startup complete. Knowledge base has {chunks_loaded} chunks.")
+
+
 @app.on_event("shutdown")
 async def shutdown_db_client():
     client.close()
