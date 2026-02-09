@@ -3120,6 +3120,22 @@ async def reload_knowledge_base_from_mongodb():
                 if not content or len(content.strip()) < 50:
                     continue
                 
+                # Check if content is raw PDF and extract text
+                if content.startswith('%PDF') or content.startswith('PK'):
+                    try:
+                        content_bytes = content.encode('latin-1', errors='ignore')
+                        extracted_text = extract_text_from_pdf(content_bytes)
+                        
+                        if extracted_text and len(extracted_text.strip()) > 100:
+                            content = extracted_text
+                            logger.info(f"Extracted text from PDF during reload: {filename} ({len(content)} chars)")
+                        else:
+                            logger.warning(f"Could not extract text from PDF: {filename}")
+                            continue
+                    except Exception as extract_err:
+                        logger.error(f"Error extracting PDF text from {filename}: {extract_err}")
+                        continue
+                
                 # Recreate chunks from content
                 paragraphs = content.split('\n\n')
                 chunks = []
