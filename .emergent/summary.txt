@@ -1,84 +1,99 @@
 <analysis>**original_problem_statement:**
-El usuario solicitó una aplicación para un sistema inteligente de respuesta a peticiones ciudadanas (SIRP-Aseo). Los requerimientos clave incluyen:
-- Cargar un archivo Excel con preguntas.
-- Utilizar un modelo RAG con Gemini (restringido a documentos de conocimiento específicos) para generar respuestas.
-- Implementar un flujo de trabajo iterativo donde los expertos humanos califican las respuestas (escala 0-5), y las respuestas aprobadas (calificación >= 4) se utilizan como ejemplos para mejorar el modelo en la siguiente iteración (In-Context Learning).
-- Optimizar costos utilizando Gemini Flash, realizar muestreo inteligente de preguntas con clustering (HDBSCAN), y cachear respuestas.
-- Permitir la interrupción y reanudación del proceso, almacenando el estado localmente.
-- Proveer un dashboard con KPIs de progreso, calidad y costos.
-- Generar reportes de resultados, fallos y logs técnicos.
-- Soportar la carga de múltiples archivos a la base de conocimiento.
-- **Requerimiento más reciente y actualmente en progreso**: Convertir la aplicación en un sistema multiusuario con dos roles:
-    1.  **Administrador**: Acceso a todos los módulos y a un panel de gestión de usuarios.
-    2.  **Validador**: Acceso únicamente a la interfaz de calificación. La aplicación debe asignar un conjunto único de preguntas a cada validador.
+El usuario solicitó una aplicación llamada SABIA (previamente SIRP-Aseo) para actuar como un sistema inteligente de respuesta a peticiones ciudadanas sobre marcos tarifarios de la CRA.
+
+PRODUCT REQUIREMENTS:
+- **Flujo Principal:** Cargar un archivo Excel con preguntas, usar un modelo RAG (Gemini) para generar respuestas basadas en una base de conocimiento documental, y permitir a expertos (Validadores) calificar las respuestas (0-5). Las respuestas aprobadas (>=4) deben mejorar el modelo en futuras iteraciones.
+- **Sistema Multiusuario:** Dos roles:
+    1.  **Administrador**: Acceso total, incluyendo un panel de gestión de usuarios.
+    2.  **Validador**: Acceso solo a la interfaz de calificación, con un conjunto único de preguntas asignadas.
+- **Optimización y Reportes:** Optimizar costos con Gemini Flash y clustering (HDBSCAN), cachear respuestas, generar reportes de resultados, fallos y logs.
+- **Mejoras de Motor RAG:** Cuando no haya información en la base de conocimiento para una pregunta, la respuesta debe ser Sin Datos de entrenamiento. Se debe generar un reporte de estas preguntas.
+- **Exportación:** Generar un archivo de salida idéntico al original, pero con tres columnas adicionales: ,  y .
+- **Funcionalidades Futuras Solicitadas:** Exportación de métricas, notificaciones, modo offline completo y un tema oscuro.
 
 **User's preferred language**: Spanish
 
 **what currently exists?**
-La aplicación es un sistema RAG de un solo usuario, completamente funcional, que cumple con casi todos los requerimientos originales. Cuenta con un backend en FastAPI y un frontend en React. Las características implementadas incluyen:
-- Ingesta de archivos Excel y múltiples tipos de documentos para la base de conocimiento (PDF, TXT, MD, DOCX).
-- Motor RAG que utiliza ChromaDB como almacén de vectores y Gemini 1.5 Flash para la generación de respuestas.
-- Muestreo inteligente de datos mediante clustering con HDBSCAN.
-- Flujo de trabajo de iteración y retroalimentación humana a través de una avanzada interfaz de validación de tres paneles (Petición, Respuesta IA, Rúbrica de evaluación).
-- Dashboard con KPIs de progreso, calidad y costos.
-- Funcionalidad para reiniciar el proceso y persistencia del estado.
-- Generación y descarga de reportes de resultados, fallos y logs técnicos.
+La aplicación, ahora llamada SABIA, es un sistema RAG multiusuario completamente funcional. Cuenta con un backend en FastAPI y un frontend en React. Las características clave son:
+- **Autenticación y Roles:** Sistema de login completo con roles de Administrador y Validador, rutas protegidas y UI condicional.
+- **Gestión de Usuarios:** Un panel para que los administradores creen y gestionen usuarios.
+- **Flujo RAG Completo:** Ingesta de documentos (Excel, PDF, TXT, etc.), clustering HDBSCAN para muestreo, generación de respuestas con Gemini 1.5 Flash, y una interfaz de validación para la retroalimentación humana.
+- **Dashboards y Métricas:**
+    - Dashboard principal con KPIs del proceso.
+    - Panel de métricas de rendimiento para validadores.
+    - Dashboard de comparación Humano vs. IA con un gráfico de dispersión.
+- **Motor de Respuesta Afinada:** El sistema detecta cuando no hay contexto suficiente y responde Sin Datos de entrenamiento.
+- **Reportes y Exportaciones:**
+    - Exportación de métricas de validadores a Excel.
+    - Exportación de resultados finales en el formato solicitado (original + 3 columnas).
+    - Generación de un reporte con las preguntas que no pudieron ser respondidas.
+    - Logs técnicos y reportes de fallos.
+- **Mejoras Técnicas:** Soporte mejorado para PDFs usando PyMuPDF y preparación para despliegue con secretos en variables de entorno.
+- **Funcionalidad Parcial:** Estructura básica para notificaciones y modo offline (placeholders).
 
 **Last working item**:
-- **Last item agent was working:** Implementando el backend para el sistema multiusuario. El agente instaló las dependencias necesarias (, ), agregó los modelos Pydantic para  y , las funciones de utilidad para el hashing de contraseñas y la creación de tokens JWT, y los endpoints de API para autenticación () y gestión de usuarios (). El trabajo se detuvo justo antes de integrar esta lógica de autenticación para proteger los endpoints existentes y añadir la lógica de roles.
-- **Status:** IN PROGRESS
-- **Agent Testing Done:** N
-- **Which testing method agent to use?** both
+- **Last item agent was working:** Refinar el motor de respuesta para manejar preguntas sin información suficiente y generar un reporte asociado. Esto implicó modificar la lógica RAG en el backend para devolver Sin Datos de entrenamiento y agregar un nuevo endpoint () y un botón en el frontend para descargar el reporte.
+- **Status:** USER VERIFICATION PENDING
+- **Agent Testing Done:** Y
+- **Which testing method agent to use?** El usuario debe verificar manualmente la nueva funcionalidad de exportación y el comportamiento del motor de respuesta.
 - **User Testing Done:** N
 
 **All Pending/In progress Issue list**:
-  - **Issue 1:** La característica de multiusuario está incompleta. El backend tiene las bases de autenticación pero no están integradas, y el frontend no ha sido modificado. (PRIORITY: P0)
+  - **Issue 1:** La implementación del modo offline es solo un esqueleto. Se crearon los archivos y el contexto, pero el service worker está vacío y no hay lógica de cacheo o sincronización. (PRIORITY: P1)
+  - **Issue 2:** La funcionalidad de notificaciones es un placeholder. La UI existe, pero el backend no está integrado con un servicio de email real (como SendGrid/Resend) para enviar notificaciones. (PRIORITY: P1)
+  - **Issue 3:** Pequeño bug de UI en la página de resultados () con  en un filtro de selección. Es de baja prioridad y fue pospuesto. (PRIORITY: P2)
+  - **Issue 4:** Durante el cambio de nombre de SIRP-Aseo a SABIA, el email del usuario administrador no fue actualizado. Sigue siendo . (PRIORITY: P2)
 
-  **Issues Detail:**
-  - **Issue 1:** Completar la implementación del sistema multiusuario.
-     - **Attempted fixes:** N/A (trabajo en curso).
+**Issues Detail:**
+  - **Issue 1:** Completar Modo Offline
+     - **Attempted fixes:** Se crearon los archivos , ,  y .
      - **Next debug checklist:**
-        1. **Backend ():**
-            - Asegurar todos los endpoints de la API existentes usando la dependencia  para requerir autenticación.
-            - Modificar la lógica de los endpoints para verificar los roles de usuario ('admin', 'validator'). Por ejemplo, solo los administradores pueden crear usuarios o acceder a la configuración.
-            - Implementar la lógica para asignar peticiones a usuarios validadores específicos, utilizando el nuevo campo  en el .
-            - Actualizar el endpoint que devuelve las peticiones para que filtre los resultados según el  del validador que ha iniciado sesión.
-        2. **Frontend:**
-            - Crear una página de inicio de sesión ().
-            - Implementar un contexto de autenticación o estado global (Zustand/Context API) para gestionar el token JWT y los datos del usuario.
-            - Crear rutas protegidas que redirijan a la página de inicio de sesión si no se está autenticado.
-            - Modificar el  y la navegación para mostrar/ocultar elementos del menú según el rol del usuario (ej. Gestión de Usuarios solo para administradores).
-            - Actualizar las llamadas a la API en  para incluir el token de autenticación en la cabecera .
-            - Crear una página de gestión de usuarios () accesible solo para administradores.
-     - **Why fix this issue and what will be achieved with the fix?** Cumplir con el requerimiento del usuario de tener un entorno seguro y multiusuario con roles y permisos definidos.
+        1.  Implementar la lógica en  para cachear los assets de la aplicación (estrategia Cache-First).
+        2.  Cachear las respuestas de la API (GET requests) usando una estrategia Network-First o Stale-While-Revalidate.
+        3.  Usar IndexedDB para almacenar datos que se generan offline (ej. envíos de feedback).
+        4.  Implementar la sincronización en segundo plano para enviar los datos de IndexedDB al servidor cuando se restablezca la conexión.
+     - **Why fix this issue and what will be achieved with the fix?** Permitir a los validadores trabajar sin una conexión a internet constante, mejorando la usabilidad.
      - **Status:** IN PROGRESS
      - **Is recurring issue?** N
      - **Should Test frontend/backend/both after fix?** both
      - **Blocked on other issue:** N/A
 
-**In progress Task List**:
-  - **Task 1:** Finalizar la implementación de la autenticación y los roles de usuario.
-     - **Where to resume:** Continuar en  para aplicar la seguridad basada en tokens y roles a los endpoints existentes. Una vez que el backend esté asegurado, comenzar con las modificaciones del frontend (página de login, rutas protegidas, UI condicional).
-     - **What will be achieved with this?** Una aplicación multiusuario funcional con perfiles de Administrador y Validador.
+  - **Issue 2:** Implementar Notificaciones Reales
+     - **Attempted fixes:** Se creó un componente  y un endpoint de placeholder en el backend.
+     - **Next debug checklist:**
+        1.  Seleccionar e integrar un servicio de email (SendGrid, Resend). Usar .
+        2.  Agregar las credenciales de la API de email a las variables de entorno del backend.
+        3.  Modificar la lógica del backend que asigna peticiones a los usuarios para que dispare un email de notificación.
+        4.  Actualizar el endpoint  para que marque las notificaciones como leídas.
+     - **Why fix this issue and what will be achieved with the fix?** Notificar a los validadores proactivamente cuando tienen trabajo asignado, agilizando el proceso.
      - **Status:** IN PROGRESS
-     - **Should Test frontend/backend/both after fix?** both
-     - **Blocked on something:** N/A
+     - **Is recurring issue?** N
+     - **Should Test frontend/backend/both after fix?** backend
+     - **Blocked on other issue:** N/A
+
+**In progress Task List**:
+- No hay tareas en progreso además de los issues mencionados.
 
 **Upcoming and Future Tasks**
-- No hay tareas futuras explícitamente solicitadas por el usuario. El enfoque principal es completar la funcionalidad multiusuario.
+- **Upcoming Tasks (P1):**
+    - Completar el **Modo Offline** (ver Issue 1).
+    - Implementar **Notificaciones por Email** (ver Issue 2).
+- **Future Tasks (P2):**
+    - Implementar un **Tema Oscuro** para la interfaz.
+    - Exportar las métricas y reportes a **PDF**, además de Excel.
 
 **Completed work in this session**
-- **Sistema RAG Funcional:** Se construyó la aplicación completa desde cero.
-- **Ingesta y Procesamiento de Datos:** Implementación de carga de Excel y clustering con HDBSCAN para muestreo inteligente.
-- **Interfaz de Validación Humana:** Creación de una UI avanzada de 3 paneles con una rúbrica de evaluación detallada.
-- **Dashboard y Reportes:** Implementación de un dashboard con KPIs y la capacidad de descargar reportes de resultados, fallos y logs técnicos.
-- **Carga Múltiple de Archivos:** Habilitada la carga de múltiples documentos para la base de conocimiento.
-- **Auditoría y Cierre de Gaps:** Se realizó una auditoría completa contra los requerimientos iniciales y se cerraron todos los gaps identificados.
-- **Documentación:** Se crearon documentos explicando el flujo de trabajo y la arquitectura (, ).
+- **Sistema Multiusuario:** Implementación completa con autenticación JWT, roles (Admin/Validador), y páginas de gestión de usuarios.
+- **Paneles de Métricas:** Creación de dashboards para el rendimiento de validadores y para la comparación de scores Humano vs. IA.
+- **Mejora de Ingesta:** Se integró PyMuPDF para una extracción de texto de PDFs más robusta.
+- **Exportaciones Avanzadas:** Se implementaron exportaciones a Excel para métricas y para el resultado final del proceso en el formato exacto solicitado.
+- **Afinamiento del Motor RAG:** Modificación para manejar la falta de información con la respuesta Sin Datos de entrenamiento y la creación de un reporte específico.
+- **Rebranding:** Se cambió el nombre y la descripción de la aplicación de SIRP-Aseo a SABIA en toda la interfaz y en los reportes generados.
+- **Preparación para Despliegue:** Se realizaron ajustes para mejorar la robustez de la aplicación para un entorno de producción (JWT secret desde , modo lite para clustering).
 
 **Earlier issues found/mentioned but not fixed**
-   - **Issue 1:** Un problema menor de UI con  en un filtro de selección en la página de resultados (), reportado en la primera ejecución del agente de pruebas. Fue considerado de baja prioridad y nunca se abordó.
-     - **Why to solve this issue and what will be achieved with this?** Mejora menor de la experiencia de usuario.
+   - **Issue 1:** Bug de UI con  en un filtro de . Considerado de baja prioridad.
+     - **Why to solve this issue and what will be achieved with this?** Mejora menor de UX, evita que el cursor no cambie a  sobre una opción del dropdown.
      - **Should Test frontend/backend/both after fix:** frontend
 
 **Known issue recurrence from previous fork**
@@ -88,74 +103,89 @@ La aplicación es un sistema RAG de un solo usuario, completamente funcional, qu
 
 
 **Key Technical Concepts**
-- **Backend:** FastAPI, Pydantic, MongoDB (motor-asyncio), ChromaDB, Sentence-Transformers, HDBSCAN,  (JWT),  (hashing).
-- **Frontend:** React, React Router, Axios, Tailwind CSS, Shadcn UI, Recharts.
-- **Arquitectura:** RAG (Retrieval-Augmented Generation), Local-First (con persistencia de estado), FinOps (optimización de costos de IA).
+- **Backend:** FastAPI, Pydantic, MongoDB (motor-asyncio), ChromaDB, Sentence-Transformers, HDBSCAN,  (JWT),  (hashing), **PyMuPDF**, **xlsxwriter**.
+- **Frontend:** React, React Router, Axios, Tailwind CSS, Shadcn UI, Recharts, Zustand (implícito en ).
+- **Arquitectura:** RAG (Retrieval-Augmented Generation), Human-in-the-Loop, Local-First (parcialmente implementado).
 
 **key DB schema**
   - **petitions:** 
+  - **users:** 
   - **iterations:** 
   - **documents:** 
-  - **state:** Colección de un solo documento para persistir el estado de la aplicación.
-  - **users (nuevo):** 
+  - **state:** Colección para persistir el estado global de la aplicación.
 
 **changes in tech stack**
-  - Se añadieron las dependencias  y  al backend para la implementación de autenticación.
+  - **Añadido (Backend):** , .
 
 **All files of reference**
-- **Modificados recientemente (para el sistema multiusuario):**
-  - : Se agregaron modelos, utilidades y endpoints para usuarios y autenticación.
-  - : Se añadieron  y .
-- **Archivos clave de la aplicación existente:**
-  - : Dashboard principal.
-  - : Interfaz de validación humana.
-  - : Gestión de la base de conocimiento.
-  - : Configuración y botón de reseteo.
-  - : Central de llamadas a la API del frontend.
-  - : Auditoría de cumplimiento.
-  - : Explicación del flujo de trabajo.
+- **Backend:**  (modificado extensivamente), , .
+- **Frontend:**
+  - **Nuevos:** , , , , , , , , , .
+  - **Modificados:** , , , , .
+- **Memoria:** .
+
+**Areas that need refactoring**
+- El archivo  ha superado las 2,800 líneas. Es un monolito que dificulta el mantenimiento y la escalabilidad. Se recomienda urgentemente refactorizarlo en una estructura de directorios modular (ej: , , , ) para separar responsabilidades.
+
+**key api endpoints**
+- : Login de usuario.
+- : CRUD de usuarios (admin).
+- , : Endpoints para el panel de métricas.
+- : Datos para el gráfico de dispersión.
+- : Exporta las métricas de validadores.
+- : Exporta el archivo de resultados con el formato final.
+- : Exporta el reporte de preguntas sin datos de entrenamiento.
+- : Endpoint de placeholder para notificaciones.
 
 **Critical Info for New Agent**
-Estás en medio de una refactorización importante para implementar un sistema multiusuario. Las bases del backend (modelos, utilidades de autenticación, endpoints de usuario) están creadas en , pero aún no se han integrado para proteger los endpoints existentes ni se ha añadido la lógica de roles. El frontend no ha sido modificado en absoluto. Tu tarea principal es completar esta implementación, asegurando los endpoints y luego construyendo la interfaz de usuario para el inicio de sesión y la gestión de roles.
+- **Refactorización del Backend Urgente:** Tu primera tarea debería ser proponer y ejecutar la refactorización del monolito . Es el principal riesgo técnico del proyecto.
+- **Funcionalidades Incompletas:** El modo offline y las notificaciones son solo placeholders. Requieren una implementación completa. Confirma con el usuario la prioridad de estas tareas.
+- **Credenciales:** Las credenciales de prueba existen, pero el email del administrador no fue actualizado durante el rebranding, lo que podría causar confusión.
 
 **documents and test reports created in this job**
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
+- 
+- 
+- 
+-  (actualizado múltiples veces)
 
 **Last 10 User Messages and any pending HUMAN messages**
-- **User:** Convierte la aplicación en un entorno multiusuario (Perfiles: Administradores, Validadores). (IN PROGRESS)
-- **User:** ¿Cómo es el flujo de trabajo de una iteración completa? (COMPLETED)
-- **User:** Habilita carga de múltiples archivos a la base de conocimiento. (COMPLETED)
-- **User:** Cierra los GAP pendientes de la auditoría. (COMPLETED)
-- **User:** Elabora una auditoría entre el requerimiento original y la aplicación desarrollada. (COMPLETED)
-- **User:** En el dashboard, incluye un indicador de progreso del análisis en tiempo real. (COMPLETED)
-- **User:** Diseña un plan de implementación y una mejor interfaz para validadores humanos. (COMPLETED)
-- **User:** Incluye un botón para reiniciar el proceso desde cero. (COMPLETED)
-- **User:** La carga del archivo genera un error. (COMPLETED)
-- **User:** [Respuesta afirmativa a la pregunta inicial del agente] (COMPLETED)
+1.  **User:** Afinar el motor de respuesta para preguntas sin datos y generar un reporte. (COMPLETED, PENDING USER VERIFICATION)
+2.  **User:** Validar que se genera un archivo de salida con 3 columnas adicionales. (COMPLETED, PENDING USER VERIFICATION)
+3.  **User:** Llamar al agente de despliegue. (COMPLETED)
+4.  **User:** ¿Cuáles son las credenciales de administrador? (ANSWERED)
+5.  **User:** Cambiar el nombre de la aplicación a SABIA con una nueva descripción. (COMPLETED)
+6.  **User:** Aprobación para implementar el dashboard de comparación y la exportación de métricas. (COMPLETED)
+7.  **User:** Aprobación para implementar todas las funcionalidades sugeridas (incluye notificaciones, modo offline, etc.). (IN PROGRESS)
+8.  **User:** Aprobación para implementar la auto-evaluación, mejora de PDFs y panel de métricas. (COMPLETED)
+9.  **User:** [Respuesta a pregunta del agente sobre prioridades] (N/A)
+10. **User:** [Respuesta a pregunta del agente sobre plan] (N/A)
 
 **Project Health Check:**
-- **Broken:** El sistema está temporalmente en un estado inconsistente debido a la implementación a medias de la autenticación. El backend puede arrancar, pero la seguridad no está aplicada, y el frontend no tiene conocimiento de los nuevos requerimientos de autenticación.
-- **Mocked:** N/A
+- **Broken:** N/A. La aplicación es funcional.
+- **Mocked/Placeholder:**
+    - Modo Offline: La UI y el contexto existen, pero el Service Worker está vacío.
+    - Notificaciones: La UI existe, pero no hay integración con un servicio de email.
 
 **3rd Party Integrations**
-- Google Gemini (gemini-1.5-flash) - usa Emergent LLM Key.
+- Google Gemini (gemini-1.5-flash) — usa Emergent LLM Key.
+- Se ha discutido la integración de un servicio de email como SendGrid o Resend, pero aún no se ha implementado.
 
 **Testing status**
-- **Testing agent used after significant changes:** YES (para todas las características completadas).
+- **Testing agent used after significant changes:** YES. Se usó después de cada bloque de funcionalidades importantes.
 - **Troubleshoot agent used after agent stuck in loop:** NO.
-- **Test files created:** Múltiples reportes en .
-- **Known regressions:** Ninguna conocida, pero la adición de la autenticación romperá el flujo actual hasta que se complete.
+- **Test files created:** .
+- **Known regressions:** Ninguna.
 
 **Credentials to test flow:**
-- N/A. El sistema multiusuario aún no está completo, por lo que no hay credenciales de prueba. Una vez implementado, se deberán crear usuarios de prueba (un admin y un validador).
+- **Administrador:**
+  - **Email:**  (Nota: no se actualizó al nuevo nombre SABIA)
+  - **Contraseña:** 
+- **Validador:**
+  - **Email:** 
+  - **Contraseña:** 
 
 **What agent forgot to execute**
-- El agente no olvidó nada; fue interrumpido mientras implementaba la característica de multiusuario. La única tarea menor de muy baja prioridad que se omitió intencionadamente fue un pequeño arreglo de UI reportado en la primera ejecución de pruebas.</analysis>
+- Refactorizar el archivo monolítico  a pesar de su creciente tamaño y complejidad.
+- Implementar completamente las funcionalidades de modo offline y notificaciones, dejándolas como placeholders.
+- Corregir el bug menor de  en la página de resultados.
+- Actualizar el email del usuario administrador () durante el rebranding a SABIA.</analysis>

@@ -1,0 +1,60 @@
+============================================================
+REPORTE DE ANÁLISIS DE FALLAS - SIRP-Aseo
+============================================================
+Fecha: 2026-02-09T12:18:33.546645+00:00
+Iteraciones completadas: 1
+Calidad promedio alcanzada: 3.00/5.0
+Umbral requerido: 4.0/5.0
+
+------------------------------------------------------------
+DIAGNÓSTICO:
+------------------------------------------------------------
+ℹ️ INFO: Calidad cercana al umbral pero insuficiente
+   Causa probable: Necesita más iteraciones de afinamiento
+   Recomendación: Continuar con ciclos adicionales de validación
+
+------------------------------------------------------------
+PREGUNTAS CON MENOR CALIFICACIÓN:
+------------------------------------------------------------
+1. Score: 3.0
+   Pregunta: Por lo anterior, solicito se publique y se me suministre la siguiente información:1. Modelotarifario...
+
+2. Score: 3.0
+   Pregunta: En el costo de atención de PQR (Tabla 100), ¿cómo se estimó el número de PQR por cada 1.000 suscript...
+
+3. Score: 3.0
+   Pregunta: Respecto al costo de reporte al SUI (Tabla 101), ¿se realizó un estudio de tiempos y movimientos par...
+
+4. Score: 3.0
+   Pregunta: ¿Quién es el propietario legal de los datos operativos generados por las ORO (datos de rutas, pesaj...
+
+5. Score: 3.0
+   Pregunta: ¿Cómo se asegura técnicamente que una ORO no reporte toneladas provenientes de fuera de su Área de P...
+
+6. Score: 3.0
+   Pregunta: ¿Cuál es el protocolo técnico para demostrar que un vehículo de "tracción asistida" (ej. triciclo el...
+
+7. Score: 3.0
+   Pregunta: ¿Qué mecanismo tenemos para verificar de forma independiente el cálculo de toneladas y la aplicación...
+
+8. Score: 3.0
+   Pregunta: Buenas tardes se hace envío de presentación para el 16 de septiembre...
+
+9. Score: 3.0
+   Pregunta: la normativa no limita el tratamiento exclusivamente a los residuos orgánicos, ni exige la existenci...
+
+10. Score: 3.0
+   Pregunta: El artículo 5.3.2.3.1.2 del proyecto de marco tarifario de aseo, presenta las fórmulas para el cálcu...
+
+------------------------------------------------------------
+RECOMENDACIONES PARA NUEVO CICLO:
+------------------------------------------------------------
+1. Revisar los documentos de la base de conocimiento
+2. Agregar documentación para preguntas no cubiertas
+3. Ajustar el umbral de similitud para caché
+4. Considerar aumentar el tamaño de muestra por iteración
+5. Revisar y corregir ejemplos de entrenamiento aprobados
+
+============================================================
+FIN DEL REPORTE
+============================================================
