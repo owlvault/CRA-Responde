@@ -377,8 +377,20 @@ async def select_model_for_question(question: str, cluster_quality: float = None
     
     return "gemini-2.5-flash"  # Default - most cost effective
 
-async def generate_response_with_gemini(question: str, context: str, examples: List[Dict], use_pro: bool = False) -> Dict:
+async def generate_response_with_gemini(question: str, context: str, examples: List[Dict], use_pro: bool = False, has_relevant_data: bool = True) -> Dict:
     """Generate response using Gemini via emergentintegrations"""
+    
+    # If no relevant data found, return standard response
+    if not has_relevant_data or not context or len(context.strip()) < 50:
+        return {
+            "response": "Sin Datos de entrenamiento",
+            "tokens_input": 0,
+            "tokens_output": 0,
+            "model_used": "no_data",
+            "complexity_score": 0,
+            "no_training_data": True
+        }
+    
     try:
         from emergentintegrations.llm.chat import LlmChat, UserMessage
         
@@ -388,8 +400,8 @@ async def generate_response_with_gemini(question: str, context: str, examples: L
             for ex in examples[:3]:
                 examples_text += f"\nPregunta: {ex['question']}\nRespuesta: {ex['response']}\n---"
         
-        system_message = """Actúa como un experto legal y técnico en servicios públicos de aseo en Colombia.
-Tu base de verdad es ÚNICAMENTE el contexto proporcionado sobre la Nueva Metodología Tarifaria.
+        system_message = """Actúa como un experto legal y técnico en servicios públicos y marcos tarifarios de la CRA en Colombia.
+Tu base de verdad es ÚNICAMENTE el contexto proporcionado sobre los marcos tarifarios.
 El tono debe ser formal, jurídico y empático, cumpliendo los lineamientos del Régimen Jurídico del Derecho de Petición.
 
 ESTRUCTURA DE RESPUESTA:
@@ -400,18 +412,21 @@ ESTRUCTURA DE RESPUESTA:
 
 REGLAS IMPORTANTES:
 1. Solo usa información del contexto proporcionado.
-2. Si la información no está en el contexto, indica: "Respecto a su consulta, la información específica solicitada no se encuentra contemplada en el marco de la Nueva Metodología Tarifaria de Aseo. Le sugerimos dirigir su petición a [entidad competente]."
-3. Usa un lenguaje técnico pero accesible al ciudadano.
-4. Cita las referencias normativas cuando sea pertinente (Resolución CRA, Decreto, etc.).
-5. Estructura tu respuesta con párrafos claros.
-6. Evita tecnicismos innecesarios.
-7. Sé empático con la situación del peticionario."""
+2. Si la información NO está claramente en el contexto, responde EXACTAMENTE: "Sin Datos de entrenamiento"
+3. NO inventes ni supongas información que no esté explícita en el contexto.
+4. Usa un lenguaje técnico pero accesible al ciudadano.
+5. Cita las referencias normativas cuando sea pertinente (Resolución CRA, Decreto, etc.).
+6. Estructura tu respuesta con párrafos claros.
+7. Sé empático con la situación del peticionario.
+
+IMPORTANTE: Si no encuentras información específica para responder la pregunta en el contexto proporcionado, 
+tu respuesta DEBE ser únicamente: "Sin Datos de entrenamiento" (sin agregar nada más)."""
 
         model_name = "gemini-2.5-flash"
         
         chat = LlmChat(
             api_key=EMERGENT_LLM_KEY,
-            session_id=f"sirp-{uuid.uuid4()}",
+            session_id=f"sabia-{uuid.uuid4()}",
             system_message=system_message
         ).with_model("gemini", model_name)
         
@@ -422,10 +437,22 @@ REGLAS IMPORTANTES:
 ### PETICIÓN CIUDADANA A RESPONDER:
 {question}
 
-### RESPUESTA FORMAL:"""
+### RESPUESTA FORMAL (Si no hay información en el contexto, responde SOLO "Sin Datos de entrenamiento"):"""
         
         user_message = UserMessage(text=prompt)
         response = await chat.send_message(user_message)
+        
+        # Check if response indicates no data
+        response_lower = response.lower().strip()
+        no_training_data = (
+            "sin datos de entrenamiento" in response_lower or
+            response_lower == "sin datos de entrenamiento" or
+            len(response.strip()) < 30
+        )
+        
+        # If the model says there's no data, standardize the response
+        if no_training_data:
+            response = "Sin Datos de entrenamiento"
         
         # Estimate tokens (rough approximation)
         tokens_input = len(prompt) // 4
@@ -439,7 +466,8 @@ REGLAS IMPORTANTES:
             "tokens_input": tokens_input,
             "tokens_output": tokens_output,
             "model_used": model_name,
-            "complexity_score": complexity
+            "complexity_score": complexity,
+            "no_training_data": no_training_data
         }
     except Exception as e:
         logger.error(f"Error generating response: {e}")
@@ -448,6 +476,8 @@ REGLAS IMPORTANTES:
             "tokens_input": 0,
             "tokens_output": 0,
             "model_used": "error",
+            "no_training_data": False
+        }
             "complexity_score": 0
         }
 
