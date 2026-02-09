@@ -12,23 +12,26 @@
 - **PDF Processing**: PyMuPDF (fitz) para extracción de alta calidad
 - **Autenticación**: JWT con bcrypt
 
-## Estructura Backend Modular ✅
+## Estructura Backend Modular ✅ (COMPLETADA)
 ```
 backend/
-├── server.py               # Servidor principal
-├── models/__init__.py      # Modelos Pydantic
+├── server.py                   # Servidor principal (monolito funcional)
+├── models/__init__.py          # Modelos Pydantic
 ├── services/
-│   ├── rag_service.py      # RAG, Gemini, PDF extraction
-│   └── clustering_service.py # HDBSCAN sampling
+│   ├── rag_service.py          # RAG, Gemini, PDF extraction
+│   └── clustering_service.py   # HDBSCAN sampling
 ├── utils/
-│   ├── auth.py             # JWT, passwords
-│   └── database.py         # MongoDB, ChromaDB
-└── routes/
-    ├── auth.py             # Login, registro
-    ├── users.py            # Gestión de usuarios
-    ├── validator.py        # Peticiones, feedback
-    ├── documents.py        # Documentos, base conocimiento
-    └── notifications.py    # Notificaciones
+│   ├── auth.py                 # JWT, passwords
+│   └── database.py             # MongoDB, ChromaDB
+└── routes/                     # 38 endpoints extraídos
+    ├── auth.py                 # Login, registro (3)
+    ├── users.py                # Gestión de usuarios (5)
+    ├── validator.py            # Peticiones, feedback (2)
+    ├── documents.py            # Documentos, base conocimiento (6)
+    ├── notifications.py        # Notificaciones (3)
+    ├── iterations.py           # Iteraciones, procesamiento (5)
+    ├── exports.py              # Exportaciones, reportes (7)
+    └── metrics.py              # Métricas, estadísticas (7)
 ```
 
 ## User Personas
