@@ -32,13 +32,15 @@
 - [x] Panel de métricas para validadores
 - [x] Dashboard de comparación Humano vs IA
 - [x] Exportación de métricas a Excel
-- [x] Notificaciones cuando se asignan peticiones
-- [x] Modo offline completo
+- [x] Notificaciones cuando se asignan peticiones (placeholder - email no integrado)
+- [x] Modo offline completo (placeholder - service worker vacío)
 - [x] Gráfico de dispersión human_score vs ai_score
 - [x] Exportación final: archivo original + respuesta + calificación IA + calificación humana
+- [x] Detección de documentos corruptos y alerta para re-carga
+- [x] Persistencia de chunks en MongoDB para recarga
 
 ## Credenciales de Prueba
-- **Admin**: admin@sirp-aseo.com / admin123
+- **Admin**: admin@sabia.com / admin123
 - **Validador**: validador@sirp-aseo.com / val123
 
 ## Formato de Exportación Final
