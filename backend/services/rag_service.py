@@ -1,17 +1,13 @@
 """RAG (Retrieval-Augmented Generation) service for SABIA"""
 
-import os
-import re
-import uuid
 import logging
-from typing import List, Dict, Any
-
+from typing import List, Dict, Any, Tuple
+import re
 import fitz  # PyMuPDF
 
+from core.interfaces import LLMProvider, VectorStore
+
 logger = logging.getLogger(__name__)
-
-EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY', '')
-
 
 def calculate_question_complexity(question: str) -> float:
     """Calculate question complexity score (0-1)"""
@@ -43,30 +39,22 @@ def calculate_question_complexity(question: str) -> float:
     return min(score, 1.0)
 
 
-def get_relevant_context(knowledge_collection, question: str, n_results: int = 5) -> tuple:
+def get_relevant_context(vector_store: VectorStore, question: str, n_results: int = 5) -> Tuple[str, bool, float]:
     """
-    Retrieve relevant context from ChromaDB.
+    Retrieve relevant context using the VectorStore interface.
     Returns tuple of (context_text, has_relevant_data, relevance_score)
     """
     try:
-        collection_count = knowledge_collection.count()
-        if collection_count == 0:
-            logger.warning("Knowledge base is empty - no documents loaded")
-            return ("", False, 0.0)
+        results = vector_store.query(question, n_results=n_results)
         
-        results = knowledge_collection.query(
-            query_texts=[question],
-            n_results=min(n_results, collection_count),
-            include=['documents', 'distances']
-        )
-        
-        if results and results['documents'] and results['documents'][0]:
+        if results and results.get('documents') and results['documents'][0]:
             documents = results['documents'][0]
             distances = results.get('distances', [[]])[0] if results.get('distances') else []
             
             avg_distance = sum(distances) / len(distances) if distances else 2.0
             min_distance = min(distances) if distances else 2.0
             
+            # Distance logic remains similar (assuming Euclidean distance from Chroma)
             has_relevant_data = (avg_distance < 2.0 or min_distance < 1.3) and len(documents) > 0
             
             logger.info(f"Query distances - avg: {avg_distance:.3f}, min: {min_distance:.3f}, has_data: {has_relevant_data}")
@@ -95,102 +83,28 @@ async def get_approved_examples(db) -> List[Dict]:
 
 
 async def generate_response_with_gemini(
+    llm_provider: LLMProvider,
     question: str, 
     context: str, 
     examples: List[Dict], 
     use_pro: bool = False, 
     has_relevant_data: bool = True
 ) -> Dict:
-    """Generate response using Gemini via emergentintegrations"""
-    
-    if not context or len(context.strip()) < 30:
-        logger.warning(f"No context available for question: {question[:100]}...")
-        return {
-            "response": "Sin Datos de entrenamiento",
-            "tokens_input": 0,
-            "tokens_output": 0,
-            "model_used": "no_data",
-            "complexity_score": 0,
-            "no_training_data": True
-        }
+    """Generate response using the injected LLMProvider interface"""
     
     try:
-        from emergentintegrations.llm.chat import LlmChat, UserMessage
-        
-        examples_text = ""
-        if examples:
-            examples_text = "\n\n### EJEMPLOS APROBADOS DE RESPUESTAS PREVIAS:\n"
-            for ex in examples[:3]:
-                examples_text += f"\nPregunta: {ex['question']}\nRespuesta: {ex['response']}\n---"
-        
-        system_message = """Actúa como un experto legal y técnico en servicios públicos y marcos tarifarios de la CRA en Colombia.
-Tu base de verdad es ÚNICAMENTE el contexto proporcionado sobre los marcos tarifarios.
-El tono debe ser formal, jurídico y empático, cumpliendo los lineamientos del Régimen Jurídico del Derecho de Petición.
-
-ESTRUCTURA DE RESPUESTA:
-1. SALUDO: Inicia con un saludo formal y agradecimiento por la petición.
-2. RESPUESTA: Desarrolla la respuesta citando las fuentes del contexto.
-3. FUNDAMENTO: Indica el marco normativo aplicable.
-4. CIERRE: Concluye de manera cortés indicando que queda atento a cualquier aclaración.
-
-REGLAS IMPORTANTES:
-1. Usa PRINCIPALMENTE información del contexto proporcionado.
-2. Si la pregunta es sobre información MUY específica (números exactos, fechas, nombres de personas) que NO está en el contexto, indica que esa información específica no está disponible, pero proporciona la información relacionada que SÍ está en el contexto.
-3. NO inventes datos numéricos, fechas específicas o nombres que no estén en el contexto.
-4. Usa un lenguaje técnico pero accesible al ciudadano.
-5. Cita las referencias normativas cuando sea pertinente (Resolución CRA, Decreto, etc.).
-6. Estructura tu respuesta con párrafos claros.
-7. Sé empático con la situación del peticionario.
-
-IMPORTANTE: 
-- Si puedes responder parcialmente con el contexto disponible, HAZLO y menciona qué información adicional no está disponible.
-- Solo responde "Sin Datos de entrenamiento" si el contexto NO tiene ABSOLUTAMENTE NADA relacionado con la pregunta."""
-
-        model_name = "gemini-2.5-flash"
-        
-        chat = LlmChat(
-            api_key=EMERGENT_LLM_KEY,
-            session_id=f"sabia-{uuid.uuid4()}",
-            system_message=system_message
-        ).with_model("gemini", model_name)
-        
-        prompt = f"""### CONTEXTO DOCUMENTAL (BASE DE CONOCIMIENTO):
-{context}
-{examples_text}
-
-### PETICIÓN CIUDADANA A RESPONDER:
-{question}
-
-### RESPUESTA FORMAL:"""
-        
-        user_message = UserMessage(text=prompt)
-        response = await chat.send_message(user_message)
-        
-        response_lower = response.lower().strip()
-        no_training_data = (
-            response_lower == "sin datos de entrenamiento" or
-            response_lower.startswith("sin datos de entrenamiento.") or
-            (len(response.strip()) < 50 and "sin datos" in response_lower)
+        result = await llm_provider.generate_content_with_context(
+            question=question,
+            context=context,
+            examples=examples
         )
         
-        if no_training_data:
-            response = "Sin Datos de entrenamiento"
+        # Add complexity score to the result as it's not part of the provider interface
+        result['complexity_score'] = calculate_question_complexity(question)
         
-        tokens_input = len(prompt) // 4
-        tokens_output = len(response) // 4
-        
-        complexity = calculate_question_complexity(question)
-        
-        return {
-            "response": response,
-            "tokens_input": tokens_input,
-            "tokens_output": tokens_output,
-            "model_used": model_name,
-            "complexity_score": complexity,
-            "no_training_data": no_training_data
-        }
+        return result
     except Exception as e:
-        logger.error(f"Error generating response: {e}")
+        logger.error(f"Error generating response via provider: {e}")
         return {
             "response": f"Error al generar respuesta: {str(e)}",
             "tokens_input": 0,

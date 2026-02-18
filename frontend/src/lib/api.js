@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
+const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || '';
 const API_BASE = `${BACKEND_URL}/api`;
 
 const api = axios.create({
@@ -30,7 +30,7 @@ api.interceptors.response.use(
     const requestUrl = error.config?.url || '';
     const isLoginEndpoint = requestUrl.includes('/auth/login') || requestUrl.includes('auth/login');
     const isAlreadyOnLogin = window.location.pathname === '/login';
-    
+
     if (error.response?.status === 401 && !isLoginEndpoint && !isAlreadyOnLogin) {
       localStorage.removeItem('sabia_token');
       window.location.href = '/login';
@@ -51,7 +51,7 @@ export const getUsers = () => api.get('/users');
 export const createUser = (userData) => api.post('/auth/register', userData);
 export const toggleUserActive = (userId) => api.put(`/users/${userId}/toggle-active`);
 export const deleteUser = (userId) => api.delete(`/users/${userId}`);
-export const autoAssignPetitions = (iterationNumber) => 
+export const autoAssignPetitions = (iterationNumber) =>
   api.post(`/users/auto-assign-iteration/${iterationNumber}`);
 
 // ============== VALIDATOR ==============

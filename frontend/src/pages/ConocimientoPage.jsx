@@ -107,17 +107,17 @@ export const ConocimientoPage = () => {
     e.preventDefault();
     e.stopPropagation();
     setDragActive(false);
-    
+
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       const files = Array.from(e.dataTransfer.files);
-      const validFiles = files.filter(f => 
+      const validFiles = files.filter(f =>
         f.name.match(/\.(txt|md|pdf|docx|doc)$/i)
       );
-      
+
       if (validFiles.length < files.length) {
         toast.warning(`${files.length - validFiles.length} archivo(s) ignorado(s) por formato no soportado`);
       }
-      
+
       if (validFiles.length > 0) {
         setSelectedFiles(prev => [...prev, ...validFiles]);
         setUploadResults(null);
@@ -150,23 +150,23 @@ export const ConocimientoPage = () => {
 
     setUploading(true);
     setUploadProgress(10);
-    
+
     try {
       // Simulate progress
       const progressInterval = setInterval(() => {
         setUploadProgress(prev => Math.min(prev + 10, 90));
       }, 500);
-      
+
       const response = await uploadMultipleDocuments(selectedFiles, docType);
-      
+
       clearInterval(progressInterval);
       setUploadProgress(100);
-      
+
       setUploadResults(response.data);
-      
+
       const successCount = response.data.documents?.length || 0;
       const errorCount = response.data.errors?.length || 0;
-      
+
       if (successCount > 0 && errorCount === 0) {
         toast.success(`${successCount} documento(s) agregado(s) - ${response.data.total_chunks} fragmentos indexados`);
       } else if (successCount > 0 && errorCount > 0) {
@@ -174,10 +174,10 @@ export const ConocimientoPage = () => {
       } else {
         toast.error("No se pudieron procesar los documentos");
       }
-      
+
       setSelectedFiles([]);
       fetchDocuments();
-      
+
     } catch (error) {
       toast.error("Error al cargar documentos");
       console.error(error);
@@ -217,12 +217,12 @@ export const ConocimientoPage = () => {
           <AlertTitle className="text-orange-800">Documentos requieren re-carga</AlertTitle>
           <AlertDescription className="text-orange-700">
             <p className="mb-2">
-              Se detectaron {docStatus.corrupted_documents?.length || 0} documentos con contenido 
-              que no pudo ser procesado correctamente. El motor de respuestas no funcionará 
+              Se detectaron {docStatus.corrupted_documents?.length || 0} documentos con contenido
+              que no pudo ser procesado correctamente. El motor de respuestas no funcionará
               correctamente hasta que se vuelvan a cargar los documentos.
             </p>
             <p className="mb-3 text-sm">
-              <strong>Solución:</strong> Elimine todos los documentos actuales y vuelva a subir 
+              <strong>Solución:</strong> Elimine todos los documentos actuales y vuelva a subir
               los archivos PDF originales.
             </p>
             <AlertDialog>
@@ -237,7 +237,7 @@ export const ConocimientoPage = () => {
                   <AlertDialogTitle>¿Eliminar todos los documentos?</AlertDialogTitle>
                   <AlertDialogDescription>
                     Esta acción eliminará todos los documentos actuales de la base de conocimiento.
-                    Después deberá volver a subir los archivos PDF originales para que el sistema 
+                    Después deberá volver a subir los archivos PDF originales para que el sistema
                     funcione correctamente.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
@@ -265,7 +265,7 @@ export const ConocimientoPage = () => {
             {docStatus.status === 'healthy' ? 'Base de conocimiento activa' : 'Base de conocimiento vacía'}
           </AlertTitle>
           <AlertDescription className={docStatus.status === 'healthy' ? 'text-green-700' : 'text-yellow-700'}>
-            {docStatus.status === 'healthy' 
+            {docStatus.status === 'healthy'
               ? `${docStatus.total_chunks_in_memory} fragmentos disponibles para el motor RAG.`
               : 'Suba documentos para habilitar el motor de respuestas.'}
           </AlertDescription>
@@ -319,11 +319,10 @@ export const ConocimientoPage = () => {
 
             {/* Drop Zone */}
             <div
-              className={`border-2 border-dashed rounded-lg p-6 text-center cursor-pointer transition-all ${
-                dragActive 
-                  ? 'border-primary bg-primary/5' 
-                  : 'border-muted-foreground/25 hover:border-primary/50'
-              }`}
+              className={`border-2 border-dashed rounded-lg p-6 text-center cursor-pointer transition-all ${dragActive
+                ? 'border-primary bg-primary/5'
+                : 'border-muted-foreground/25 hover:border-primary/50'
+                }`}
               onDragEnter={handleDrag}
               onDragLeave={handleDrag}
               onDragOver={handleDrag}
@@ -363,17 +362,17 @@ export const ConocimientoPage = () => {
                 <ScrollArea className="h-32 rounded-md border p-2">
                   <div className="space-y-1">
                     {selectedFiles.map((file, index) => (
-                      <div 
-                        key={index} 
+                      <div
+                        key={index}
                         className="flex items-center justify-between text-sm p-1 rounded hover:bg-muted"
                       >
                         <div className="flex items-center gap-2 truncate">
                           <File className="h-4 w-4 text-muted-foreground flex-shrink-0" />
                           <span className="truncate">{file.name}</span>
                         </div>
-                        <Button 
-                          variant="ghost" 
-                          size="icon" 
+                        <Button
+                          variant="ghost"
+                          size="icon"
                           className="h-6 w-6 flex-shrink-0"
                           onClick={(e) => { e.stopPropagation(); removeFile(index); }}
                         >
@@ -419,11 +418,10 @@ export const ConocimientoPage = () => {
 
             {/* Upload Results */}
             {uploadResults && (
-              <div className={`p-3 rounded-md text-sm ${
-                uploadResults.errors?.length 
-                  ? 'bg-amber-50 border border-amber-200' 
-                  : 'bg-teal-50 border border-teal-200'
-              }`}>
+              <div className={`p-3 rounded-md text-sm ${uploadResults.errors?.length
+                ? 'bg-amber-50 border border-amber-200'
+                : 'bg-teal-50 border border-teal-200'
+                }`}>
                 <div className="flex items-center gap-2 mb-2">
                   {uploadResults.errors?.length ? (
                     <AlertCircle className="h-4 w-4 text-amber-600" />
@@ -474,14 +472,48 @@ export const ConocimientoPage = () => {
                   {documents.length} documentos en la base de conocimiento
                 </CardDescription>
               </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={fetchDocuments}
-                data-testid="refresh-documents-btn"
-              >
-                <RefreshCw className="h-4 w-4" />
-              </Button>
+              <div className="flex gap-2">
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="text-destructive hover:text-destructive border-destructive/20 hover:border-destructive/50 hover:bg-destructive/10"
+                    >
+                      <Trash2 className="h-4 w-4 mr-2" />
+                      Eliminar Todo
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>¿Eliminar TODOS los documentos?</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        Esta acción eliminará permanentemente todos los documentos de la base de conocimiento
+                        y limpiará la base de datos vectorial. Esta acción no se puede deshacer.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                      <AlertDialogAction
+                        onClick={handleClearAllDocuments}
+                        disabled={clearingDocs}
+                        className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                      >
+                        {clearingDocs ? "Eliminando..." : "Eliminar Todo"}
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={fetchDocuments}
+                  data-testid="refresh-documents-btn"
+                >
+                  <RefreshCw className="h-4 w-4" />
+                </Button>
+              </div>
             </div>
           </CardHeader>
           <CardContent>
@@ -499,7 +531,7 @@ export const ConocimientoPage = () => {
                   {documents.map((doc) => {
                     const config = docTypeConfig[doc.doc_type] || docTypeConfig.methodology;
                     const DocIcon = config.icon;
-                    
+
                     return (
                       <div
                         key={doc.id}

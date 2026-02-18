@@ -19,6 +19,21 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
   Settings,
   DollarSign,
   Gauge,
@@ -27,6 +42,7 @@ import {
   Info,
   Trash2,
   RotateCcw,
+  Cpu,
 } from "lucide-react";
 
 export const ConfiguracionPage = () => {
@@ -40,6 +56,8 @@ export const ConfiguracionPage = () => {
     max_iterations: 5,
     sample_size_per_iteration: 15,
     quality_threshold: 4.0,
+    llm_model: "models/gemini-2.5-flash-thinking-exp-0121",
+    api_key: "",
   });
 
   const fetchConfig = async () => {
@@ -53,6 +71,8 @@ export const ConfiguracionPage = () => {
         max_iterations: response.data.max_iterations,
         sample_size_per_iteration: response.data.sample_size_per_iteration,
         quality_threshold: response.data.quality_threshold,
+        llm_model: response.data.llm_model || "models/gemini-2.5-flash-thinking-exp-0121",
+        api_key: "", // Security: don't show full key
       });
     } catch (error) {
       toast.error("Error al cargar configuración");
@@ -130,6 +150,107 @@ export const ConfiguracionPage = () => {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* AI Model Configuration */}
+        <Card className="lg:col-span-2" data-testid="model-config-card">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Cpu className="h-5 w-5" />
+              Configuración de Modelo IA
+            </CardTitle>
+            <CardDescription>
+              Seleccione el modelo de lenguaje y configure su llave de acceso
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="space-y-2">
+                <Label htmlFor="llm-model">Modelo de Lenguaje</Label>
+                <Select
+                  value={formData.llm_model}
+                  onValueChange={(value) => handleInputChange("llm_model", value)}
+                >
+                  <SelectTrigger id="llm-model">
+                    <SelectValue placeholder="Seleccione un modelo" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="models/gemini-2.5-flash-thinking-exp-0121">Gemini 2.5 Flash (Thinking Exp)</SelectItem>
+                    <SelectItem value="gemini-1.5-flash-8b">Gemini 1.5 Flash-8b (Recomendado/Gratuito)</SelectItem>
+                    <SelectItem value="gemini-1.5-flash-001">Gemini 1.5 Flash (Estándar)</SelectItem>
+                    <SelectItem value="gemini-1.5-pro-001">Gemini 1.5 Pro (Potente/Costoso)</SelectItem>
+                    <SelectItem value="gemini-2.0-flash-exp">Gemini 2.0 Flash (Experimental)</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  "Flash-8b" es la opción más rápida y económica. "Thinking Exp" es la más capaz para razonamiento complejo.
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="api-key">API Key de Google (Opcional)</Label>
+                <Input
+                  id="api-key"
+                  type="password"
+                  placeholder="Sobrescribir API Key actual..."
+                  value={formData.api_key}
+                  onChange={(e) => handleInputChange("api_key", e.target.value)}
+                  className="font-mono"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Deje en blanco para usar la clave configurada en el servidor (.env)
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-6">
+              <h4 className="font-medium mb-3 flex items-center gap-2">
+                <DollarSign className="h-4 w-4" />
+                Comparativo de Costos Estimados (por 1M tokens)
+              </h4>
+              <div className="border rounded-md overflow-hidden">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Modelo</TableHead>
+                      <TableHead>Input Price</TableHead>
+                      <TableHead>Output Price</TableHead>
+                      <TableHead>Contexto</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    <TableRow>
+                      <TableCell className="font-medium">Gemini 1.5 Flash-8b</TableCell>
+                      <TableCell>$0.0375</TableCell>
+                      <TableCell>$0.15</TableCell>
+                      <TableCell>1M (Cheap)</TableCell>
+                    </TableRow>
+                    <TableRow>
+                      <TableCell className="font-medium">Gemini 1.5 Flash</TableCell>
+                      <TableCell>$0.075</TableCell>
+                      <TableCell>$0.30</TableCell>
+                      <TableCell>1M</TableCell>
+                    </TableRow>
+                    <TableRow>
+                      <TableCell className="font-medium">Gemini 1.5 Pro</TableCell>
+                      <TableCell>$3.50</TableCell>
+                      <TableCell>$10.50</TableCell>
+                      <TableCell>2M (High End)</TableCell>
+                    </TableRow>
+                    <TableRow>
+                      <TableCell className="font-medium">Gemini 2.0 Flash</TableCell>
+                      <TableCell>Variable (Preview)</TableCell>
+                      <TableCell>Variable</TableCell>
+                      <TableCell>1M</TableCell>
+                    </TableRow>
+                  </TableBody>
+                </Table>
+              </div>
+              <p className="text-xs text-muted-foreground mt-2">
+                * Precios aproximados basados en la documentación oficial de Google Cloud. Pueden variar por región.
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+
         {/* Cost Configuration */}
         <Card data-testid="cost-config-card">
           <CardHeader>
@@ -329,8 +450,8 @@ export const ConfiguracionPage = () => {
               </div>
               <AlertDialog>
                 <AlertDialogTrigger asChild>
-                  <Button 
-                    variant="destructive" 
+                  <Button
+                    variant="destructive"
                     className="flex-shrink-0"
                     data-testid="reset-system-btn"
                   >
@@ -342,7 +463,7 @@ export const ConfiguracionPage = () => {
                   <AlertDialogHeader>
                     <AlertDialogTitle>¿Está seguro de reiniciar el sistema?</AlertDialogTitle>
                     <AlertDialogDescription>
-                      Esta acción eliminará todas las peticiones, iteraciones y el progreso actual. 
+                      Esta acción eliminará todas las peticiones, iteraciones y el progreso actual.
                       Los documentos de la base de conocimiento se mantendrán intactos.
                       <br /><br />
                       Después de reiniciar, podrá cargar un nuevo archivo Excel desde la sección "Ingesta de Datos".
@@ -350,8 +471,8 @@ export const ConfiguracionPage = () => {
                   </AlertDialogHeader>
                   <AlertDialogFooter>
                     <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                    <AlertDialogAction 
-                      onClick={handleReset} 
+                    <AlertDialogAction
+                      onClick={handleReset}
                       className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                     >
                       Sí, Reiniciar Sistema

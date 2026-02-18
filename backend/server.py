@@ -1,3 +1,12 @@
+import bcrypt
+# Monkey patch bcrypt for passlib compatibility with bcrypt >= 4.0.0
+try:
+    bcrypt.__about__
+except AttributeError:
+    class Attr:
+        __version__ = bcrypt.__version__
+    bcrypt.__about__ = Attr()
+
 from fastapi import FastAPI, APIRouter, HTTPException, UploadFile, File, BackgroundTasks, Depends, Header
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -15,17 +24,26 @@ import json
 import hashlib
 import pandas as pd
 import numpy as np
-from sklearn.cluster import KMeans
-from sklearn.metrics.pairwise import cosine_similarity
-from sklearn.feature_extraction.text import TfidfVectorizer
-import hdbscan
-import chromadb
-from chromadb.config import Settings
+# sklearn and hdbscan imports removed as they are used in service layer
+
+# Service Imports
+from services.rag_service import (
+    calculate_question_complexity,
+    get_relevant_context,
+    generate_response_with_gemini,
+    get_approved_examples, 
+    extract_text_from_pdf
+)
+from services.clustering_service import (
+    cluster_questions_hdbscan,
+    select_representative_samples
+)
+
 import aiofiles
 import asyncio
 from jose import JWTError, jwt
 from passlib.context import CryptContext
-import fitz  # PyMuPDF for PDF extraction
+# fitz import removed as it is used in service layer
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -40,10 +58,14 @@ ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_HOURS = 24
 
 # Password hashing
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+pwd_context = CryptContext(schemes=["argon2", "bcrypt"], deprecated="auto")
 
 # Security
 security = HTTPBearer()
+
+# Configure logging
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+logger = logging.getLogger(__name__)
 
 # Directories
 DATA_INPUT_DIR = ROOT_DIR / 'datainput'
@@ -59,31 +81,29 @@ mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# ChromaDB for RAG (in-memory, needs to be reloaded on startup)
-chroma_client = chromadb.Client(Settings(anonymized_telemetry=False))
+# Core Providers Initialization
+from core.llm.factory import get_llm_provider
+from core.vector.factory import get_vector_store
+
 try:
-    knowledge_collection = chroma_client.get_or_create_collection(
-        name="knowledge_base",
-        metadata={"description": "Base de conocimiento para SABIA"}
-    )
-except:
-    knowledge_collection = chroma_client.create_collection(name="knowledge_base")
+    llm_provider = get_llm_provider()
+    logger.info("LLM Provider initialized successfully")
+except Exception as e:
+    logger.error(f"Failed to initialize LLM Provider: {e}")
+    llm_provider = None
 
-# Flag to track if knowledge base has been loaded
-knowledge_base_loaded = False
-
-# Emergent LLM Key
-EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY', '')
+try:
+    vector_store = get_vector_store()
+    logger.info("Vector Store initialized successfully")
+except Exception as e:
+    logger.error(f"Failed to initialize Vector Store: {e}")
+    vector_store = None
 
 # ML Lite Mode - use random sampling instead of HDBSCAN clustering (for resource-constrained environments)
 ML_LITE_MODE = os.environ.get('ML_LITE_MODE', 'false').lower() == 'true'
 
 app = FastAPI(title="SABIA API - CRA", version="3.2.0", description="Asistente IA de la CRA para responder inquietudes ciudadanas sobre marcos tarifarios")
 api_router = APIRouter(prefix="/api")
-
-# Configure logging
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-logger = logging.getLogger(__name__)
 
 # ============== PYDANTIC MODELS ==============
 
@@ -137,6 +157,8 @@ class ConfigModel(BaseModel):
     sample_size_per_iteration: int = 15
     quality_threshold: float = 4.0
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    llm_model: str = "models/gemini-2.5-flash-thinking-exp-0121"
+    api_key: Optional[str] = None
 
 class ConfigUpdate(BaseModel):
     cost_per_million_input: Optional[float] = None
@@ -145,6 +167,8 @@ class ConfigUpdate(BaseModel):
     max_iterations: Optional[int] = None
     sample_size_per_iteration: Optional[int] = None
     quality_threshold: Optional[float] = None
+    llm_model: Optional[str] = None
+    api_key: Optional[str] = None
 
 class PetitionModel(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -335,385 +359,15 @@ async def update_state(updates: Dict[str, Any]):
         upsert=True
     )
 
-def calculate_question_complexity(question: str) -> float:
-    """Calculate question complexity score (0-1)"""
-    complexity = 0.0
-    
-    # Length factor
-    if len(question) > 500:
-        complexity += 0.3
-    elif len(question) > 200:
-        complexity += 0.15
-    
-    # Legal terms indicator
-    legal_terms = ['normativa', 'ley', 'decreto', 'resolución', 'artículo', 'parágrafo', 
-                   'jurisprudencia', 'constitución', 'regulación', 'sanción']
-    term_count = sum(1 for term in legal_terms if term.lower() in question.lower())
-    complexity += min(0.3, term_count * 0.1)
-    
-    # Multiple questions indicator
-    question_marks = question.count('?')
-    if question_marks > 2:
-        complexity += 0.2
-    elif question_marks > 1:
-        complexity += 0.1
-    
-    # Technical terms
-    technical_terms = ['tarifa', 'metodología', 'costo', 'subsidio', 'estratificación',
-                       'aprovechamiento', 'disposición final', 'barrido', 'recolección']
-    tech_count = sum(1 for term in technical_terms if term.lower() in question.lower())
-    complexity += min(0.2, tech_count * 0.05)
-    
-    return min(1.0, complexity)
-
-async def select_model_for_question(question: str, cluster_quality: float = None) -> str:
-    """Select appropriate model based on question complexity and historical quality"""
-    complexity = calculate_question_complexity(question)
-    
-    # Default thresholds
-    if cluster_quality is not None and cluster_quality < 3.0:
-        # Low historical quality - use more powerful model
-        return "gemini-2.5-flash"  # Could escalate to Pro if available
-    
-    if complexity > 0.7:
-        return "gemini-2.5-flash"  # High complexity
-    
-    return "gemini-2.5-flash"  # Default - most cost effective
-
-async def generate_response_with_gemini(question: str, context: str, examples: List[Dict], use_pro: bool = False, has_relevant_data: bool = True) -> Dict:
-    """Generate response using Gemini via emergentintegrations"""
-    
-    # Only return "Sin Datos" if there's truly no context at all
-    if not context or len(context.strip()) < 30:
-        logger.warning(f"No context available for question: {question[:100]}...")
-        return {
-            "response": "Sin Datos de entrenamiento",
-            "tokens_input": 0,
-            "tokens_output": 0,
-            "model_used": "no_data",
-            "complexity_score": 0,
-            "no_training_data": True
-        }
-    
-    try:
-        from emergentintegrations.llm.chat import LlmChat, UserMessage
-        
-        examples_text = ""
-        if examples:
-            examples_text = "\n\n### EJEMPLOS APROBADOS DE RESPUESTAS PREVIAS:\n"
-            for ex in examples[:3]:
-                examples_text += f"\nPregunta: {ex['question']}\nRespuesta: {ex['response']}\n---"
-        
-        system_message = """Actúa como un experto legal y técnico en servicios públicos y marcos tarifarios de la CRA en Colombia.
-Tu base de verdad es ÚNICAMENTE el contexto proporcionado sobre los marcos tarifarios.
-El tono debe ser formal, jurídico y empático, cumpliendo los lineamientos del Régimen Jurídico del Derecho de Petición.
-
-ESTRUCTURA DE RESPUESTA:
-1. SALUDO: Inicia con un saludo formal y agradecimiento por la petición.
-2. RESPUESTA: Desarrolla la respuesta citando las fuentes del contexto.
-3. FUNDAMENTO: Indica el marco normativo aplicable.
-4. CIERRE: Concluye de manera cortés indicando que queda atento a cualquier aclaración.
-
-REGLAS IMPORTANTES:
-1. Usa PRINCIPALMENTE información del contexto proporcionado.
-2. Si la pregunta es sobre información MUY específica (números exactos, fechas, nombres de personas) que NO está en el contexto, indica que esa información específica no está disponible, pero proporciona la información relacionada que SÍ está en el contexto.
-3. NO inventes datos numéricos, fechas específicas o nombres que no estén en el contexto.
-4. Usa un lenguaje técnico pero accesible al ciudadano.
-5. Cita las referencias normativas cuando sea pertinente (Resolución CRA, Decreto, etc.).
-6. Estructura tu respuesta con párrafos claros.
-7. Sé empático con la situación del peticionario.
-
-IMPORTANTE: 
-- Si puedes responder parcialmente con el contexto disponible, HAZLO y menciona qué información adicional no está disponible.
-- Solo responde "Sin Datos de entrenamiento" si el contexto NO tiene ABSOLUTAMENTE NADA relacionado con la pregunta."""
-
-        model_name = "gemini-2.5-flash"
-        
-        chat = LlmChat(
-            api_key=EMERGENT_LLM_KEY,
-            session_id=f"sabia-{uuid.uuid4()}",
-            system_message=system_message
-        ).with_model("gemini", model_name)
-        
-        prompt = f"""### CONTEXTO DOCUMENTAL (BASE DE CONOCIMIENTO):
-{context}
-{examples_text}
-
-### PETICIÓN CIUDADANA A RESPONDER:
-{question}
-
-### RESPUESTA FORMAL:"""
-        
-        user_message = UserMessage(text=prompt)
-        response = await chat.send_message(user_message)
-        
-        # Check if response indicates no data - be more strict about this detection
-        response_lower = response.lower().strip()
-        no_training_data = (
-            response_lower == "sin datos de entrenamiento" or
-            response_lower.startswith("sin datos de entrenamiento.") or
-            (len(response.strip()) < 50 and "sin datos" in response_lower)
-        )
-        
-        # If the model says there's no data, standardize the response
-        if no_training_data:
-            response = "Sin Datos de entrenamiento"
-        
-        # Estimate tokens (rough approximation)
-        tokens_input = len(prompt) // 4
-        tokens_output = len(response) // 4
-        
-        # Calculate complexity for metrics
-        complexity = calculate_question_complexity(question)
-        
-        return {
-            "response": response,
-            "tokens_input": tokens_input,
-            "tokens_output": tokens_output,
-            "model_used": model_name,
-            "complexity_score": complexity,
-            "no_training_data": no_training_data
-        }
-    except Exception as e:
-        logger.error(f"Error generating response: {e}")
-        return {
-            "response": f"Error al generar respuesta: {str(e)}",
-            "tokens_input": 0,
-            "tokens_output": 0,
-            "model_used": "error",
-            "no_training_data": False
-        }
-
-def cluster_questions_hdbscan(questions: List[str], min_cluster_size: int = 3, use_lite_mode: bool = False) -> Dict[str, Any]:
-    """
-    Cluster questions using HDBSCAN for intelligent sampling.
-    Returns cluster assignments and representative samples from each cluster.
-    
-    Args:
-        questions: List of questions to cluster
-        min_cluster_size: Minimum cluster size
-        use_lite_mode: If True, skip ML and use random sampling (for limited resources)
-    """
-    if len(questions) < min_cluster_size:
-        return {"clusters": [-1] * len(questions), "n_clusters": 0, "method": "too_few_samples"}
-    
-    # Lite mode for resource-constrained environments
-    if use_lite_mode or len(questions) > 5000:
-        logger.info(f"Using lite mode for {len(questions)} questions (random sampling)")
-        return {"clusters": [-1] * len(questions), "n_clusters": 0, "method": "lite_random"}
-    
-    try:
-        # Vectorize questions using TF-IDF
-        vectorizer = TfidfVectorizer(
-            max_features=500,
-            stop_words=None,  # Keep Spanish stopwords for now
-            ngram_range=(1, 2),
-            min_df=1
-        )
-        tfidf_matrix = vectorizer.fit_transform(questions)
-        
-        # Apply HDBSCAN clustering
-        clusterer = hdbscan.HDBSCAN(
-            min_cluster_size=min_cluster_size,
-            min_samples=1,
-            metric='euclidean',
-            cluster_selection_method='eom'
-        )
-        cluster_labels = clusterer.fit_predict(tfidf_matrix.toarray())
-        
-        n_clusters = len(set(cluster_labels)) - (1 if -1 in cluster_labels else 0)
-        
-        # Get cluster statistics
-        cluster_counts = {}
-        for label in cluster_labels:
-            cluster_counts[label] = cluster_counts.get(label, 0) + 1
-        
-        logger.info(f"HDBSCAN clustering: {n_clusters} clusters found, {cluster_counts.get(-1, 0)} noise points")
-        
-        return {
-            "clusters": cluster_labels.tolist(),
-            "n_clusters": n_clusters,
-            "cluster_counts": cluster_counts,
-            "method": "hdbscan"
-        }
-    except MemoryError:
-        logger.warning("MemoryError in HDBSCAN - falling back to random sampling")
-        return {"clusters": [-1] * len(questions), "n_clusters": 0, "method": "memory_fallback"}
-    except Exception as e:
-        logger.error(f"Error in HDBSCAN clustering: {e}")
-        # Fallback to simple clustering
-        return {"clusters": [-1] * len(questions), "n_clusters": 0, "method": "error_fallback"}
-
-def select_representative_samples(petitions: List[Dict], cluster_info: Dict, sample_size: int) -> List[str]:
-    """
-    Select representative samples from each cluster for balanced iteration sampling.
-    Ensures diversity by picking from different clusters proportionally.
-    """
-    cluster_labels = cluster_info.get("clusters", [])
-    n_clusters = cluster_info.get("n_clusters", 0)
-    
-    if n_clusters == 0 or len(cluster_labels) != len(petitions):
-        # Fallback to random sampling
-        indices = np.random.choice(len(petitions), min(sample_size, len(petitions)), replace=False)
-        return [petitions[i]['id'] for i in indices]
-    
-    # Group petitions by cluster
-    clusters = {}
-    noise_points = []
-    
-    for i, (petition, label) in enumerate(zip(petitions, cluster_labels)):
-        if label == -1:
-            noise_points.append(petition['id'])
-        else:
-            if label not in clusters:
-                clusters[label] = []
-            clusters[label].append(petition['id'])
-    
-    selected_ids = []
-    
-    # Calculate samples per cluster (proportional distribution)
-    if clusters:
-        total_clustered = sum(len(c) for c in clusters.values())
-        samples_per_cluster = max(1, sample_size // (n_clusters + 1))  # +1 for noise
-        
-        # Select from each cluster
-        for cluster_id, petition_ids in clusters.items():
-            n_select = min(samples_per_cluster, len(petition_ids))
-            selected = np.random.choice(petition_ids, n_select, replace=False).tolist()
-            selected_ids.extend(selected)
-    
-    # Add some noise points for diversity
-    remaining_slots = sample_size - len(selected_ids)
-    if remaining_slots > 0 and noise_points:
-        n_noise = min(remaining_slots, len(noise_points))
-        noise_selected = np.random.choice(noise_points, n_noise, replace=False).tolist()
-        selected_ids.extend(noise_selected)
-    
-    # If still need more, randomly select from unselected petitions
-    if len(selected_ids) < sample_size:
-        all_ids = [p['id'] for p in petitions]
-        unselected = [pid for pid in all_ids if pid not in selected_ids]
-        if unselected:
-            additional = min(sample_size - len(selected_ids), len(unselected))
-            additional_ids = np.random.choice(unselected, additional, replace=False).tolist()
-            selected_ids.extend(additional_ids)
-    
-    logger.info(f"Selected {len(selected_ids)} samples from {n_clusters} clusters + {len(noise_points)} noise points")
-    
-    return selected_ids[:sample_size]
-
-def get_relevant_context(question: str, n_results: int = 5) -> tuple:
-    """
-    Retrieve relevant context from ChromaDB.
-    Returns tuple of (context_text, has_relevant_data, relevance_score)
-    """
-    global knowledge_base_loaded
-    
-    try:
-        # Check if knowledge base is empty
-        collection_count = knowledge_collection.count()
-        if collection_count == 0:
-            logger.warning("Knowledge base is empty - no documents loaded")
-            return ("", False, 0.0)
-        
-        results = knowledge_collection.query(
-            query_texts=[question],
-            n_results=min(n_results, collection_count),  # Don't request more than available
-            include=['documents', 'distances']
-        )
-        
-        if results and results['documents'] and results['documents'][0]:
-            documents = results['documents'][0]
-            distances = results.get('distances', [[]])[0] if results.get('distances') else []
-            
-            # Calculate average relevance (lower distance = more relevant)
-            # ChromaDB uses L2 distance with default embeddings
-            avg_distance = sum(distances) / len(distances) if distances else 2.0
-            min_distance = min(distances) if distances else 2.0
-            
-            # More permissive threshold: 
-            # - avg_distance < 2.0 means at least some documents are somewhat related
-            # - OR min_distance < 1.3 means at least one document is fairly relevant
-            # These thresholds are more appropriate for legal/regulatory text
-            has_relevant_data = (avg_distance < 2.0 or min_distance < 1.3) and len(documents) > 0
-            
-            # Log distances for debugging
-            logger.info(f"Query distances - avg: {avg_distance:.3f}, min: {min_distance:.3f}, has_data: {has_relevant_data}")
-            
-            # Check if documents have meaningful content
-            combined_text = "\n\n---\n\n".join(documents)
-            if len(combined_text.strip()) < 50:
-                has_relevant_data = False
-            
-            # Calculate relevance score (0-1, higher is better)
-            relevance_score = max(0.0, 1.0 - min(avg_distance, 2.0) / 2.0)
-            
-            return (combined_text, has_relevant_data, relevance_score)
-        
-        return ("", False, 0.0)
-    except Exception as e:
-        logger.error(f"Error retrieving context: {e}")
-        return ("", False, 0.0)
-
-async def get_approved_examples() -> List[Dict]:
-    """Get approved examples for few-shot learning"""
-    examples = await db.petitions.find(
-        {"is_approved": True, "human_score": {"$gte": 4}},
-        {"_id": 0, "question": 1, "response": 1, "human_score": 1}
-    ).sort("human_score", -1).limit(5).to_list(5)
-    return examples
-
-def extract_text_from_pdf(pdf_content: bytes) -> str:
-    """
-    Extract text from PDF using PyMuPDF (fitz) with improved quality.
-    Handles text-based PDFs, maintains structure, and extracts tables.
-    """
-    try:
-        # Open PDF from bytes
-        doc = fitz.open(stream=pdf_content, filetype="pdf")
-        
-        full_text = []
-        
-        for page_num, page in enumerate(doc):
-            # Extract text with layout preservation
-            text = page.get_text("text")
-            
-            if text.strip():
-                # Add page marker for reference
-                full_text.append(f"\n--- Página {page_num + 1} ---\n")
-                full_text.append(text)
-            
-            # Try to extract tables if present
-            try:
-                tables = page.find_tables()
-                if tables and tables.tables:
-                    for table in tables.tables:
-                        table_data = table.extract()
-                        if table_data:
-                            full_text.append("\n[TABLA]\n")
-                            for row in table_data:
-                                row_text = " | ".join(str(cell) if cell else "" for cell in row)
-                                full_text.append(row_text + "\n")
-                            full_text.append("[/TABLA]\n")
-            except Exception as table_err:
-                logger.debug(f"Could not extract tables from page {page_num + 1}: {table_err}")
-        
-        doc.close()
-        
-        extracted_text = "".join(full_text)
-        
-        # Clean up the text
-        # Remove excessive whitespace while preserving paragraph structure
-        import re
-        extracted_text = re.sub(r'\n{3,}', '\n\n', extracted_text)
-        extracted_text = re.sub(r' {2,}', ' ', extracted_text)
-        
-        logger.info(f"PDF extraction successful: {len(extracted_text)} characters extracted")
-        return extracted_text
-        
-    except Exception as e:
-        logger.error(f"Error extracting PDF text: {e}")
-        return ""
+# Helper functions moved to services/rag_service.py and services/clustering_service.py
+# - calculate_question_complexity
+# - select_model_for_question (removed/integrated)
+# - generate_response_with_gemini
+# - cluster_questions_hdbscan
+# - select_representative_samples
+# - get_relevant_context
+# - get_approved_examples
+# - extract_text_from_pdf
 
 # ============== API ENDPOINTS ==============
 
@@ -1053,6 +707,23 @@ async def update_configuration(config_update: ConfigUpdate):
     if update_data:
         update_data['updated_at'] = datetime.now(timezone.utc).isoformat()
         await db.config.update_one({"id": "main_config"}, {"$set": update_data})
+        
+        # Re-initialize LLM Provider if needed
+        if 'llm_model' in update_data or 'api_key' in update_data:
+            try:
+                global llm_provider
+                # Fetch fresh config including the update we just made
+                new_config_doc = await db.config.find_one({"id": "main_config"})
+                if new_config_doc:
+                    new_api_key = new_config_doc.get('api_key') or os.environ.get('GOOGLE_API_KEY')
+                    new_model = new_config_doc.get('llm_model', "models/gemini-2.5-flash-thinking-exp-0121")
+                    
+                    from core.llm.gemini_provider import GeminiLLM
+                    llm_provider = GeminiLLM(api_key=new_api_key, default_model=new_model)
+                    logger.info(f"LLM Provider re-initialized with model: {new_model}")
+            except Exception as e:
+                logger.error(f"Failed to re-initialize LLM Provider: {e}")
+
     return await get_config()
 
 # --- State ---
@@ -1254,15 +925,16 @@ async def upload_document(file: UploadFile = File(...), doc_type: str = "methodo
     doc_dict['created_at'] = doc_dict['created_at'].isoformat()
     await db.documents.insert_one(doc_dict)
     
-    # Add to ChromaDB
-    ids = [f"{doc.id}_chunk_{i}" for i in range(len(chunks))]
-    metadatas = [{"doc_id": doc.id, "doc_type": doc_type, "chunk_index": i} for i in range(len(chunks))]
-    
-    knowledge_collection.add(
-        documents=chunks,
-        ids=ids,
-        metadatas=metadatas
-    )
+    # Add to Vector Store
+    if vector_store:
+        ids = [f"{doc.id}_chunk_{i}" for i in range(len(chunks))]
+        metadatas = [{"doc_id": doc.id, "doc_type": doc_type, "chunk_index": i} for i in range(len(chunks))]
+        
+        vector_store.add_documents(
+            documents=chunks,
+            ids=ids,
+            metadatas=metadatas
+        )
     
     return {
         "message": "Documento agregado a la base de conocimiento",
@@ -1364,15 +1036,16 @@ async def upload_multiple_documents(files: List[UploadFile] = File(...), doc_typ
             if chunks_to_store:
                 await db.chunks.insert_many(chunks_to_store)
             
-            # Add to ChromaDB
-            ids = [f"{doc.id}_chunk_{i}" for i in range(len(chunks))]
-            metadatas = [{"doc_id": doc.id, "doc_type": doc_type, "chunk_index": i, "filename": file.filename} for i in range(len(chunks))]
-            
-            knowledge_collection.add(
-                documents=chunks,
-                ids=ids,
-                metadatas=metadatas
-            )
+            # Add to Vector Store
+            if vector_store:
+                ids = [f"{doc.id}_chunk_{i}" for i in range(len(chunks))]
+                metadatas = [{"doc_id": doc.id, "doc_type": doc_type, "chunk_index": i, "filename": file.filename} for i in range(len(chunks))]
+                
+                vector_store.add_documents(
+                    documents=chunks,
+                    ids=ids,
+                    metadatas=metadatas
+                )
             
             total_chunks += len(chunks)
             results.append({
@@ -1411,7 +1084,7 @@ async def get_documents_status():
     """Get status of the knowledge base and documents"""
     docs_count = await db.documents.count_documents({})
     chunks_count = await db.chunks.count_documents({})
-    chromadb_count = knowledge_collection.count()
+    chromadb_count = vector_store.count() if vector_store else 0
     
     # Check if documents have corrupted content
     corrupted_docs = []
@@ -1440,16 +1113,9 @@ async def clear_all_documents(current_admin: Dict = Depends(get_current_admin)):
     await db.documents.delete_many({})
     await db.chunks.delete_many({})
     
-    # Clear ChromaDB
-    try:
-        chroma_client.delete_collection("knowledge_base")
-    except:
-        pass
-    
-    knowledge_collection = chroma_client.create_collection(
-        name="knowledge_base",
-        metadata={"description": "Base de conocimiento para SABIA"}
-    )
+    # Clear Vector Store
+    if vector_store:
+        vector_store.clear()
     
     return {"message": "Todos los documentos y chunks han sido eliminados. Puede volver a subir los documentos."}
 
@@ -1463,13 +1129,9 @@ async def delete_document(doc_id: str):
     # Remove chunks from MongoDB
     await db.chunks.delete_many({"doc_id": doc_id})
     
-    # Remove from ChromaDB
-    try:
-        existing_ids = knowledge_collection.get(where={"doc_id": doc_id})
-        if existing_ids and existing_ids['ids']:
-            knowledge_collection.delete(ids=existing_ids['ids'])
-    except:
-        pass
+    # Remove from Vector Store
+    if vector_store:
+        vector_store.delete_document(doc_id)
     
     return {"message": "Documento eliminado"}
 
@@ -1542,7 +1204,7 @@ async def start_iteration():
     })
     
     # Process samples
-    approved_examples = await get_approved_examples()
+    approved_examples = await get_approved_examples(db)
     total_cost = 0.0
     total_tokens_in = 0
     total_tokens_out = 0
@@ -1570,8 +1232,9 @@ async def start_iteration():
             continue
         
         # Generate with AI
-        context, has_relevant_data, relevance_score = get_relevant_context(petition['question'])
+        context, has_relevant_data, relevance_score = get_relevant_context(vector_store, petition['question'])
         result = await generate_response_with_gemini(
+            llm_provider,
             petition['question'],
             context,
             approved_examples,
@@ -1739,8 +1402,9 @@ async def process_all_pending():
             continue
         
         # Generate with AI
-        context = get_relevant_context(petition['question'])
+        context, has_relevant_data, relevance_score = get_relevant_context(vector_store, petition['question'])
         result = await generate_response_with_gemini(
+            llm_provider,
             petition['question'],
             context,
             approved_examples
@@ -2223,8 +1887,6 @@ async def evaluate_response_with_ai(petition_id: str):
         raise HTTPException(status_code=400, detail="La petición no tiene respuesta generada")
     
     try:
-        from emergentintegrations.llm.chat import LlmChat, UserMessage
-        
         judge_prompt = """Eres un evaluador experto de respuestas a peticiones ciudadanas sobre servicios de aseo.
 Evalúa la siguiente respuesta según estos criterios:
 
@@ -2238,11 +1900,12 @@ Responde SOLO con un JSON en este formato exacto:
 {"precision": X, "completitud": X, "claridad": X, "tono": X, "citacion": X, "score_final": X.X, "observaciones": "..."}
 """
         
-        chat = LlmChat(
-            api_key=EMERGENT_LLM_KEY,
-            session_id=f"judge-{uuid.uuid4()}",
-            system_message=judge_prompt
-        ).with_model("gemini", "gemini-2.5-flash")
+        model_name = "gemini-1.5-flash"
+        
+        model = genai.GenerativeModel(
+            model_name=model_name,
+            system_instruction=judge_prompt
+        )
         
         eval_request = f"""PREGUNTA DEL CIUDADANO:
 {petition['question']}
@@ -2252,8 +1915,8 @@ RESPUESTA A EVALUAR:
 
 Evalúa la respuesta:"""
         
-        user_message = UserMessage(text=eval_request)
-        response = await chat.send_message(user_message)
+        response_obj = await model.generate_content_async(eval_request)
+        response = response_obj.text
         
         # Parse JSON response
         import re
